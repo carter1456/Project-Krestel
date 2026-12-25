@@ -1,0 +1,25 @@
+# Project Krestel code ownership
+
+# Default owners for everything
+*       @carter1456
+
+# Firmware (ESP32-S3 + CC1101 receive-only sensor)
+firmware/krestel-rf/   @carter1456
+
+# Host daemon (Rust, SQLite WAL, HTTP API)
+daemon/kresteld/       @carter1456
+
+# Web dashboard
+web/                   @carter1456
+krestel-web-demo.html  @carter1456
+
+# Hardware (wiring, power budget, backplate)
+hardware/              @carter1456
+
+# Scripts (audit, bench, ctl, orbic bring-up)
+scripts/               @carter1456
+
+# Docs
+docs/                  @carter1456
+PROJECT_KRESTEL.md     @carter1456
+README.md              @carter1456
