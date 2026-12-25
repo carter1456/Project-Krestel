@@ -215,7 +215,7 @@ audit_daemon_dir() {
 
 default_run=0
 if [ "$#" -eq 0 ]; then
-  set -- "$root/firmware"
+  set -- "$root/firmware" "$root/daemon/kresteld/src"
   default_run=1
 fi
 
@@ -250,9 +250,6 @@ for arg in "$@"; do
   fi
 done
 
-if [ "$default_run" = "1" ] && [ -d "$root/daemon/kresteld/src" ]; then
-  audit_daemon_dir "$root/daemon/kresteld/src"
-fi
 checked_sources=$((checked_sources + daemon_sources_checked))
 
 if [ "$fail_count" -gt 0 ]; then
