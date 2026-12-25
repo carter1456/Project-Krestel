@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ---------- Firmware host tests (portable C++ core) ----------
+  firmware-tests:
+    runs-on: ubuntu-latest
+    container: gcc:13
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run host unit tests
+        run: |
+          cd firmware/krestel-rf
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -I include -I src \
+            src/core/*.cpp test/test_core.cpp \
+            -o /tmp/krestel-tests
+          /tmp/krestel-tests
+
+  # ---------- Receive-only audit ----------
+  rx-audit:
+    runs-on: ubuntu-latest
+    needs: firmware-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run receive-only lockdown audit
+        run: bash scripts/audit-rx-only.sh
+
+  # ---------- Rust daemon tests ----------
+  daemon-tests:
+    runs-on: ubuntu-latest
+    needs: firmware-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install libsqlite3-dev (for SQLite FFI)
+        run: apt-get update && apt-get install -y libsqlite3-dev
+      - name: Build and run daemon tests
+        run: |
+          cd daemon/kresteld
+          cargo test
+
+  # ---------- Web demo sanity check ----------
+  web-demo:
+    runs-on: ubuntu-latest
+    needs: firmware-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify standalone demo file exists and is valid HTML
+        run: |
+          test -f krestel-web-demo.html
+          python3 -c "
+import html.parser, sys
+class V(html.parser.HTMLParser):
+    def error(self, m): print('HTML error:', m); sys.exit(1)
+V().feed(open('krestel-web-demo.html').read())
+print('krestel-web-demo.html: valid HTML')
+          "
+
+  # ---------- Combined CI ----------
+  ci:
+    runs-on: ubuntu-latest
+    needs: [firmware-tests, rx-audit, daemon-tests, web-demo]
+    steps:
+      - run: echo "All Project Krestel CI checks passed"
