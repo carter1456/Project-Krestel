@@ -1,8 +1,20 @@
 # Project Krestel
 
-Project Krestel is a pocket-sized, **receive-only** wireless sensor built around a rooted Orbic Speed RC400L hotspot. It listens to nearby cell, Wi-Fi, Sub-GHz, and Bluetooth activity, flags anything unusual, and lets you review it afterwards in a local web dashboard.
+Project Krestel turns a rooted **Verizon Orbic Speed (RC400L)** mobile hotspot into a pocket-sized, **receive-only** wireless sensor by adding extra radio hardware inside a custom 3D-printed extended backplate. It listens to nearby cell, Wi-Fi, Sub-GHz, and Bluetooth activity, flags anything unusual, and lets you inspect it afterward in a local web dashboard.
 
 > **Status: early development.** Most of this repo is design work, simulations, and bench drafts. Nothing here has been tested on a real RC400L yet.
+
+## The hardware mod
+
+Everything runs inside the modded Verizon Orbic Speed hotspot, with extra radios wired through a small internal USB hub behind the USB-C port:
+
+- **Host & cellular (built-in):** Rooted **Verizon Orbic Speed RC400L** (Qualcomm MDM9207, ARMv7 Linux `3.18.x`) keeps cellular monitoring on its internal modem (`/dev/diag`), runs the `kresteld` service, drives the 1.4" screen, and hosts the local dashboard.
+- **Internal USB hub:** Compact `SL2.1A` or `FE1.1s` USB 2.0 hub splits the single internal USB bus to feed the add-on radios.
+- **Dedicated Wi-Fi monitor (add-on):** Bare-PCB MediaTek `MT7601U` / `RT5370` (2.4 GHz) or `MT7612U` / `MT7610U` (2.4 + 5 GHz) for passive monitor capture separate from the hotspot's own Wi-Fi chip. *(Verify kernel `3.18.x` driver support first.)*
+- **Bluetooth + Sub-GHz co-processor (add-on):** **ESP32-S3 SuperMini** (passive BLE scanning) paired with a **TI CC1101** module (receive-only Sub-GHz) over USB serial (`/dev/ttyACM0`).
+- **Power & case:** Regulated 5V boost rail with backfeed protection, 3000 mAh battery pack, and a draft extended backplate in [`hardware/enclosure/`](hardware/enclosure/).
+
+![Project Krestel wiring diagram](hardware/wiring-diagram.svg)
 
 ## Try it now
 
