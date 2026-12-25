@@ -333,7 +333,8 @@
       state.sessions = demo ? demo.sessions : [];
       state.source = "demo";
     };
-    if (location.protocol === "file:" || typeof fetch !== "function") { useDemo(); return Promise.resolve(); }
+    var forceDemo = /[?&]demo=1(&|$)/.test(location.search || "");
+    if (forceDemo || location.protocol === "file:" || typeof fetch !== "function") { useDemo(); return Promise.resolve(); }
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 2500) : null;
     return fetch("/api/v1/session", { headers: { Accept: "application/json" }, credentials: "same-origin", signal: ctrl ? ctrl.signal : undefined })
@@ -402,7 +403,42 @@
     else if (view === "radio") renderRadio();
     else if (view === "map") renderMap();
   }
+  function updateSourceBadge() {
+    var b = $("source-badge");
+    if (!b) return;
+    var live = state.source === "live";
+    b.textContent = live ? "LIVE DAEMON" : "DEMO DATA";
+    b.className = "src-badge " + (live ? "src-live" : "src-demo");
+    b.title = live
+      ? "Live data from the kresteld daemon on this device (recorded sensor input)"
+      : "Fake example data for preview. Nothing here came from a real radio.";
+  }
+
+  // Live mode: when served by kresteld over http(s), refresh the recorded session
+  // periodically. Never runs from file:// (standalone demo), and never when ?demo=1.
+  var liveTimer = null;
+  function startLiveRefresh() {
+    if (liveTimer || state.source !== "live") return;
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    liveTimer = setInterval(function () {
+      if (document.hidden) return;
+      fetch("/api/v1/session", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (json) {
+          var p = json && validPayload(json);
+          if (!p || p.is_example_data) return;
+          var before = JSON.stringify(state.sessions);
+          if (JSON.stringify(p.sessions) === before) return;
+          state.sessions = p.sessions;
+          if (state.sessionIndex >= state.sessions.length) state.sessionIndex = 0;
+          if (state.view !== "config") renderAll();
+        })
+        .catch(function () { /* daemon unreachable for a moment; keep last data */ });
+    }, 3000);
+  }
+
   function renderAll() {
+    updateSourceBadge();
     var banner = $("example-banner");
     var isExample = state.source === "demo" || (session() && session().is_example_data);
     banner.hidden = !isExample;
@@ -2702,6 +2738,8 @@
       if (isExample) $("example-text").textContent = "Sample sessions for preview. Nothing here came from a real radio.";
       var t = parseHash(location.hash);
       if (t.view === "radio") state.radioKey = t.radio;
+      updateSourceBadge();
+      startLiveRefresh();
       showView(t.view);
       if (t.tune) goConfig(t.tune);
     });

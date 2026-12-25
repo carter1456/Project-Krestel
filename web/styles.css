@@ -821,3 +821,16 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
 
 }
 .map-label-leader { stroke: var(--text-3); stroke-width: 1; opacity: 0.45; }
+
+/* Data-source badge: LIVE DAEMON when served by kresteld, DEMO DATA otherwise. */
+.src-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.src-badge.src-demo { color: var(--muted, #9aa4b2); }
+.src-badge.src-live { color: #2fd18b; }

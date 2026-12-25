@@ -87,7 +87,22 @@ Useful replay options: `--window-ms`, `--profile quiet_travel|balanced|aggressiv
 
 ## Not done yet
 
-* Live readers for `/dev/diag` QMDL, monitor-mode PCAP, and the ESP32 serial port.
+* Live readers for `/dev/diag` QMDL and monitor-mode PCAP. The ESP32 serial/FIFO/PTY NDJSON reader exists (`kresteld live`) and has been tested with simulated input only.
 * Host clock offset estimation from heartbeat arrival times (offsets can be supplied in code; replay currently uses each sensor's `monotonic_ms` as-is).
 * Framebuffer drawing and real GPIO / vibration hardware. Alert actions are produced and logged.
 * Cross-compiling for ARMv7 on the RC400L.
+
+
+## Live input and live dashboard
+
+```sh
+kresteld live --input /dev/ttyACM0 --data-dir /data/krestel --bind 127.0.0.1:8787 --web-dir /usr/share/krestel/web
+```
+
+* `--input` (or `--input-serial`) is opened **read-only** (`O_RDONLY`, non-blocking). `kresteld` never writes to the sensor.
+* If the device is missing, `kresteld` records `input_waiting` and retries. On disconnect it records a `gap` (`input_disconnected`), drops any partial line, and reopens; on reconnect it records `input_reconnected`.
+* Partial lines are held until the newline arrives.
+* Incidents are published while the stream runs, so the API shows them live.
+* `--web-dir` serves the dashboard. Without it, `./web`, `../web`, or `../../web` is used if present. `--no-web` serves the API only.
+* Extra read-only endpoints: `/api/v1/incidents`, `/api/v1/observations?since=<id>`, `/api/v1/coverage`, `/api/v1/locks`, and Server-Sent Events at `/api/v1/events/stream?since=<id>`.
+* Set serial line options separately if needed: `stty -F /dev/ttyACM0 115200 raw -echo`.

@@ -4,7 +4,7 @@
 # Usage:
 #   scripts/audit-rx-only.sh [SOURCE_DIR_OR_FILE ...] [OBJECT_OR_ELF ...]
 #
-# With no arguments, audits <repo>/firmware.
+# With no arguments, audits <repo>/firmware and <repo>/daemon/kresteld/src.
 #   * Directories are scanned for forbidden source patterns (C/C++ sources and headers).
 #   * Relocatable object files (*.o) are checked with nm: any reference to a BLE
 #     advertising / GATT server / client / connection symbol, or a defined symbol
@@ -28,6 +28,7 @@ root="$(cd "$here/.." && pwd)"
 
 fail_count=0
 checked_sources=0
+default_run=0
 checked_binaries=0
 
 violation() {
@@ -179,15 +180,52 @@ audit_executable() {
   done < <(printf '%s\n' "$dis" | grep -E '^[0-9a-f]+ <krestel::' | grep -i -E "$TX_NAME_SYMBOLS" || true)
 }
 
+
+# ---------------------------------------------------------------------------
+# Daemon source scan (Rust). Looks for process spawning, radio transmit /
+# injection helpers, and any write-capable open of a serial/sensor device.
+# Read-only HTTP socket writes, SQLite writes, and capture/log file appends are
+# allowed and are not flagged.
+
+daemon_sources_checked=0
+
+audit_daemon_source() {
+  local f="$1"
+  daemon_sources_checked=$((daemon_sources_checked + 1))
+  check_pattern "$f" "daemon spawns a process" 'Command::new|process::Command|libc::system|libc::exec'
+  check_pattern "$f" "daemon transmit/injection helper" 'packet_inject|pcap_inject|pcap_sendpacket|aireplay|send_deauth|deauth_tx|esp_wifi_80211_tx|wifi_send_raw'
+  check_pattern "$f" "daemon changes Wi-Fi interface mode for transmit" 'iwconfig.*mode|iw .*set .*monitor.*tx'
+  check_pattern "$f" "daemon opens files for writing (sensor path risk)" '\.write\(true\)|\.write\( *true'
+  check_pattern "$f" "daemon opens a device read-write" 'O_RDWR'
+  # Any mention of a serial device path on a line that also opens for writing/appending.
+  local hits
+  hits="$(strip_comments "$f" | grep -n -E '/dev/(tty|pts)' | grep -E 'append\(true\)|create\(true\)|write' || true)"
+  if [ -n "$hits" ]; then
+    while IFS= read -r h; do violation "$f:$h  [daemon writes toward a serial device]"; done <<< "$hits"
+  fi
+}
+
+audit_daemon_dir() {
+  local d="$1" f
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    audit_daemon_source "$f"
+  done < <(find "$d" -type f -name '*.rs' -not -path '*/target/*' | sort)
+}
+
+default_run=0
 if [ "$#" -eq 0 ]; then
   set -- "$root/firmware"
+  default_run=1
 fi
 
 for arg in "$@"; do
   if [ -d "$arg" ]; then
     audit_dir "$arg"
+    case "$arg" in *daemon/kresteld*|*daemon/kresteld/*) audit_daemon_dir "$arg" ;; esac
   elif [ -f "$arg" ]; then
     case "$arg" in
+      *.rs) audit_daemon_source "$arg" ;;
       *.c|*.cc|*.cpp|*.ino|*.h|*.hpp) audit_source "$arg" ;;
       *)
         if ! readelf -h "$arg" >/dev/null 2>&1; then
@@ -211,6 +249,11 @@ for arg in "$@"; do
     exit 2
   fi
 done
+
+if [ "$default_run" = "1" ] && [ -d "$root/daemon/kresteld/src" ]; then
+  audit_daemon_dir "$root/daemon/kresteld/src"
+fi
+checked_sources=$((checked_sources + daemon_sources_checked))
 
 if [ "$fail_count" -gt 0 ]; then
   printf 'RX-ONLY AUDIT FAILED: %d violation(s) (sources checked: %d, binaries checked: %d)\n' \

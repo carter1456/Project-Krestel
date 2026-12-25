@@ -20,6 +20,26 @@ Everything runs inside the modded Verizon Orbic Speed hotspot, with extra radios
 
 Open [`krestel-web-demo.html`](krestel-web-demo.html) in any browser. It's a single-file, clickable preview of the dashboard that runs straight from disk, with no server and no internet. All of its data is **fake example data**.
 
+To run the **live** loop with no hardware, using a simulated sensor that writes NDJSON into a FIFO that `kresteld` reads:
+
+```sh
+scripts/run-bench.sh --smoke-test     # builds the release daemon, runs checks, cleans up
+scripts/run-bench.sh                  # keeps running; open http://127.0.0.1:8787/
+```
+
+The dashboard served by `kresteld` shows a **LIVE DAEMON** badge and refreshes from SQLite. The standalone `krestel-web-demo.html` still shows **DEMO DATA** and fake example data. From another terminal:
+
+```sh
+scripts/krestel-ctl.sh health
+scripts/krestel-ctl.sh incidents
+scripts/krestel-ctl.sh coverage
+scripts/krestel-ctl.sh tail
+scripts/krestel-ctl.sh locks
+scripts/krestel-ctl.sh export inc-1 out.json
+```
+
+The bench loop uses **simulated** sensor data. It has not run on a real RC400L or real radios. For the hotspot, see [`scripts/orbic/README.md`](scripts/orbic/README.md).
+
 ## What's in here
 
 | Path | What it is |
@@ -31,12 +51,12 @@ Open [`krestel-web-demo.html`](krestel-web-demo.html) in any browser. It's a sin
 | [`daemon/kresteld/`](daemon/kresteld/) | Rust background service for the hotspot: reads sensor events, stores incidents, plans pocket alerts |
 | [`hardware/`](hardware/) | Wiring diagram, power budget calculator, draft 3D-printed backplate |
 | [`docs/`](docs/) | Event format, security lockdowns, wiring, power budget, pocket alert patterns |
-| [`scripts/`](scripts/) | Receive-only audit script and the web demo builder |
+| [`scripts/`](scripts/) | Receive-only audit, web demo builder, bench simulator, `krestel-ctl.sh`, and the [`orbic/`](scripts/orbic/) RC400L bring-up kit |
 
 ## Simulated or placeholder vs. hardware-tested
 
 - **Dashboard and demo:** run on sample/replay data only. No live radio is connected.
-- **`kresteld` daemon:** reads sample replay files, and its buzz/LED alerts are printed to a log instead of driving real hardware. It has not been built for the hotspot's ARM processor yet.
+- **`kresteld` daemon:** reads sample replay files and live NDJSON from a read-only serial device, PTY, or FIFO (tested with simulated input only), and its buzz/LED alerts are printed to a log instead of driving real hardware. It has not been built for the hotspot's ARM processor yet.
 - **Firmware:** the portable core passes host unit tests. It has not been tested on a physical ESP32-S3 + CC1101 setup as part of this repo.
 - **Hardware files:** wiring, power numbers, and backplate dimensions are **placeholders** until measured on a real RC400L with calipers and a meter.
 

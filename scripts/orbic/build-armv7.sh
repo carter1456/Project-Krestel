@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Project Krestel — ARMv7 build helper for the Orbic Speed RC400L.
+#
+#   scripts/orbic/build-armv7.sh            # report toolchains, build if possible
+#   scripts/orbic/build-armv7.sh --check    # report only
+#
+# Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. Prefer a static musl build
+# (armv7-unknown-linux-musleabihf) so the binary does not depend on the hotspot's
+# C library version. SQLite: kresteld links libsqlite3 dynamically by default
+# (libsqlite3.so.0). For a fully static binary, provide a static libsqlite3.a for
+# ARMv7 and set KRESTELD_SQLITE_LIB=sqlite3 plus RUSTFLAGS="-C target-feature=+crt-static".
+
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+crate="$(cd "$here/../../daemon/kresteld" && pwd)"
+check_only=0
+[ "${1:-}" = "--check" ] && check_only=1
+
+echo "Project Krestel ARMv7 build check"
+echo "host: $(uname -m), $(rustc --version 2>/dev/null || echo 'rustc missing')"
+
+sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+installed=""
+if command -v rustup >/dev/null 2>&1; then
+  installed="$(rustup target list --installed 2>/dev/null | tr '\n' ' ')"
+  echo "rustup: present"
+else
+  echo "rustup: missing (distro rustc; extra targets need rustup or a target package)"
+fi
+if [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib" ]; then
+  installed="$installed $(ls "$sysroot/lib/rustlib" 2>/dev/null | grep -E '^(arm|thumb).*linux' | tr '\n' ' ')"
+fi
+installed="$(echo "$installed" | xargs 2>/dev/null || true)"
+echo "installed Rust targets: ${installed:-none}"
+
+for t in arm-linux-gnueabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc musl-gcc; do
+  if command -v "$t" >/dev/null 2>&1; then echo "linker $t: present"; else echo "linker $t: missing"; fi
+done
+
+target=""
+linker=""
+if echo " $installed " | grep -q ' armv7-unknown-linux-musleabihf '; then
+  for t in arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc arm-linux-gnueabihf-gcc; do
+    command -v "$t" >/dev/null 2>&1 && { linker="$t"; break; }
+  done
+  [ -n "$linker" ] && target="armv7-unknown-linux-musleabihf"
+fi
+if [ -z "$target" ] && echo " $installed " | grep -q ' armv7-unknown-linux-gnueabihf ' && command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+  target="armv7-unknown-linux-gnueabihf"
+  linker="arm-linux-gnueabihf-gcc"
+fi
+
+if [ -z "$target" ]; then
+  cat <<'EOF'
+
+RESULT: cannot cross-compile for ARMv7 on this machine yet.
+Missing: an ARMv7 Rust standard library target and/or an ARMv7 C linker.
+
+To prepare a Debian/Ubuntu build machine:
+  sudo apt-get install gcc-arm-linux-gnueabihf
+  # rustup (not the distro rustc) can add the target standard library:
+  rustup target add armv7-unknown-linux-musleabihf
+  # or: rustup target add armv7-unknown-linux-gnueabihf
+
+Then re-run this script. The RC400L kernel is 3.18.x; a musl build avoids
+C library version mismatches. SQLite must be available on the device as
+libsqlite3.so.0, or linked statically as described in the header comment.
+EOF
+  exit 3
+fi
+
+echo "selected target: $target (linker $linker)"
+[ "$check_only" = "1" ] && exit 0
+cd "$crate" || exit 1
+var="CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER"
+export "$var=$linker"
+cargo build --release --target "$target" || exit 1
+out="$crate/target/$target/release/kresteld"
+echo "built: $out"
+file "$out" 2>/dev/null || true

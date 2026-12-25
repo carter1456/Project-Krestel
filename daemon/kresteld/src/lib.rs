@@ -15,6 +15,7 @@ pub mod detection;
 pub mod http_api;
 pub mod incidents;
 pub mod json;
+pub mod live_input;
 pub mod pipeline;
 pub mod sqlite;
 pub mod storage;

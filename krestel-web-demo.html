@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Built by scripts/build-web-demo.py from web/: index.html=52e71596e4d6 styles.css=55c09057bf88 demo-data.js=5be2babe9464 app.js=1edf475e4c64 -->
+<!-- Built by scripts/build-web-demo.py from web/: index.html=e64f4012b453 styles.css=223c4b7303e3 demo-data.js=5be2babe9464 app.js=7a213419c7a2 -->
 <html lang="en" data-theme="dark" data-accent="teal">
 <head>
   <meta charset="utf-8">
@@ -834,6 +834,19 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
 
 }
 .map-label-leader { stroke: var(--text-3); stroke-width: 1; opacity: 0.45; }
+
+/* Data-source badge: LIVE DAEMON when served by kresteld, DEMO DATA otherwise. */
+.src-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.src-badge.src-demo { color: var(--muted, #9aa4b2); }
+.src-badge.src-live { color: #2fd18b; }
   </style>
   <script>
 /* inlined from web/demo-data.js */
@@ -1713,7 +1726,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
       state.sessions = demo ? demo.sessions : [];
       state.source = "demo";
     };
-    if (location.protocol === "file:" || typeof fetch !== "function") { useDemo(); return Promise.resolve(); }
+    var forceDemo = /[?&]demo=1(&|$)/.test(location.search || "");
+    if (forceDemo || location.protocol === "file:" || typeof fetch !== "function") { useDemo(); return Promise.resolve(); }
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 2500) : null;
     return fetch("/api/v1/session", { headers: { Accept: "application/json" }, credentials: "same-origin", signal: ctrl ? ctrl.signal : undefined })
@@ -1782,7 +1796,42 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
     else if (view === "radio") renderRadio();
     else if (view === "map") renderMap();
   }
+  function updateSourceBadge() {
+    var b = $("source-badge");
+    if (!b) return;
+    var live = state.source === "live";
+    b.textContent = live ? "LIVE DAEMON" : "DEMO DATA";
+    b.className = "src-badge " + (live ? "src-live" : "src-demo");
+    b.title = live
+      ? "Live data from the kresteld daemon on this device (recorded sensor input)"
+      : "Fake example data for preview. Nothing here came from a real radio.";
+  }
+
+  // Live mode: when served by kresteld over http(s), refresh the recorded session
+  // periodically. Never runs from file:// (standalone demo), and never when ?demo=1.
+  var liveTimer = null;
+  function startLiveRefresh() {
+    if (liveTimer || state.source !== "live") return;
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    liveTimer = setInterval(function () {
+      if (document.hidden) return;
+      fetch("/api/v1/session", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (json) {
+          var p = json && validPayload(json);
+          if (!p || p.is_example_data) return;
+          var before = JSON.stringify(state.sessions);
+          if (JSON.stringify(p.sessions) === before) return;
+          state.sessions = p.sessions;
+          if (state.sessionIndex >= state.sessions.length) state.sessionIndex = 0;
+          if (state.view !== "config") renderAll();
+        })
+        .catch(function () { /* daemon unreachable for a moment; keep last data */ });
+    }, 3000);
+  }
+
   function renderAll() {
+    updateSourceBadge();
     var banner = $("example-banner");
     var isExample = state.source === "demo" || (session() && session().is_example_data);
     banner.hidden = !isExample;
@@ -4082,6 +4131,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
       if (isExample) $("example-text").textContent = "Standalone clickable preview with fake example data. Nothing here came from a real radio.";
       var t = parseHash(location.hash);
       if (t.view === "radio") state.radioKey = t.radio;
+      updateSourceBadge();
+      startLiveRefresh();
       showView(t.view);
       if (t.tune) goConfig(t.tune);
     });
@@ -4117,6 +4168,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; ma
       <button type="button" class="nav-btn" data-view="config">Config</button>
     </nav>
     <div class="topbar-actions">
+      <span class="src-badge src-demo" id="source-badge" title="Where the data on this page comes from">DEMO DATA</span>
       <span class="ro-badge" title="Loading pages never probes or connects to anything">
         <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
         Read-only

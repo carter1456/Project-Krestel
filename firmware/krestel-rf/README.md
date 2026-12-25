@@ -72,6 +72,7 @@ pio device monitor -b 115200  # watch NDJSON output
 ```bash
 cd firmware/krestel-rf
 g++ -std=c++17 -Wall -Wextra -Werror -O2 -Iinclude -Isrc \
+    -DKRESTEL_TEST_CXX='"g++"' -DKRESTEL_TEST_INCLUDE='"include"' \
     test/test_core.cpp src/core/*.cpp -o /tmp/test_core && /tmp/test_core
 ```
 
