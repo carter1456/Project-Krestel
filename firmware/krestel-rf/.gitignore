@@ -1,0 +1,12 @@
+.pio/
+.pioenvs/
+.piolibdeps/
+.vscode/
+.cache/
+compile_commands.json
+*.o
+*.a
+*.elf
+*.bin
+*.map
+test_core

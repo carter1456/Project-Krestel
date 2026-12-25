@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-accent="teal">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <title>Project Krestel - Connections Check</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="demo-data.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="22" r="3" class="mark-dot"></circle>
+        <path d="M9 22a7 7 0 0 1 14 0" class="mark-arc"></path>
+        <path d="M4.5 22a11.5 11.5 0 0 1 23 0" class="mark-arc"></path>
+        <path d="M0.5 22a15.5 15.5 0 0 1 31 0" class="mark-arc mark-faint"></path>
+      </svg>
+      <div class="brand-text">
+        <span class="brand-name" id="brand-name">Krestel</span>
+        <span class="brand-sub">Connections check</span>
+      </div>
+    </div>
+    <nav class="nav nav-desktop" aria-label="Main">
+      <button type="button" class="nav-btn" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" class="nav-btn" data-view="timeline">Timeline</button>
+      <button type="button" class="nav-btn" data-view="map">Map</button>
+      <button type="button" class="nav-btn" data-view="coverage">Coverage</button>
+      <button type="button" class="nav-btn" data-view="system">Baselines &amp; Pocket</button>
+      <button type="button" class="nav-btn" data-view="config">Config</button>
+    </nav>
+    <div class="topbar-actions">
+      <span class="ro-badge" title="Loading pages never probes or connects to anything">
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>
+        Read-only
+      </span>
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to light theme" title="Switch theme">
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="3.5"></circle><path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4"></path></svg>
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9z"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="example-banner" class="example-banner" role="status" hidden>
+    <span class="example-badge">Example data</span>
+    <span class="example-text" id="example-text">Sample session for preview. Nothing here came from a real radio.</span>
+  </div>
+
+  <main id="main" class="main" tabindex="-1">
+    <section id="view-overview" class="view" aria-labelledby="overview-title"></section>
+    <section id="view-timeline" class="view" aria-labelledby="timeline-title" hidden></section>
+    <section id="view-map" class="view" aria-labelledby="map-title" hidden></section>
+    <section id="view-coverage" class="view" aria-labelledby="coverage-title" hidden></section>
+    <section id="view-system" class="view" aria-labelledby="system-title" hidden></section>
+    <section id="view-radio" class="view" aria-labelledby="radio-title" hidden></section>
+    <section id="view-config" class="view" aria-labelledby="config-title" hidden></section>
+    <noscript><p class="card">This dashboard needs JavaScript to show recorded sessions.</p></noscript>
+  </main>
+
+  <nav class="nav nav-mobile" aria-label="Main">
+    <button type="button" class="nav-btn" data-view="overview" aria-current="page">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 9.5 10 3l7 6.5V17H3z"></path></svg><span>Home</span>
+    </button>
+    <button type="button" class="nav-btn" data-view="timeline">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M6 4h11M6 10h11M6 16h11"></path><circle cx="3" cy="4" r="1.2"></circle><circle cx="3" cy="10" r="1.2"></circle><circle cx="3" cy="16" r="1.2"></circle></svg><span>Feed</span>
+    </button>
+    <button type="button" class="nav-btn" data-view="map">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 17.5s-5.5-5-5.5-9a5.5 5.5 0 0 1 11 0c0 4-5.5 9-5.5 9z"></path><circle cx="10" cy="8.5" r="2"></circle></svg><span>Map</span>
+    </button>
+    <button type="button" class="nav-btn" data-view="coverage">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 17V9M8 17V4M13 17v-6M18 17V7"></path></svg><span>Cover</span>
+    </button>
+    <button type="button" class="nav-btn" data-view="system">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="6" y="3" width="8" height="14" rx="2"></rect><path d="M9 14.5h2"></path></svg><span>Pocket</span>
+    </button>
+    <button type="button" class="nav-btn" data-view="config">
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"></path><circle cx="13" cy="6" r="2"></circle><circle cx="7" cy="14" r="2"></circle></svg><span>Config</span>
+    </button>
+  </nav>
+
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <span class="drawer-kicker" id="drawer-kicker">Details</span>
+      <button type="button" class="icon-btn" id="drawer-close" aria-label="Close details">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15"></path></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <svg class="svg-defs" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="6" height="6" class="hatch-bg"></rect>
+        <line x1="0" y1="0" x2="0" y2="6" class="hatch-line"></line>
+      </pattern>
+    </defs>
+  </svg>
+</body>
+</html>

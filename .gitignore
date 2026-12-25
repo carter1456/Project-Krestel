@@ -1,0 +1,17 @@
+# Build output
+target/
+.pio/
+.pioenvs/
+.piolibdeps/
+__pycache__/
+*.o
+*.out
+*.pyc
+
+# OS / editor noise
+.DS_Store
+
+# Secrets and local config (never commit these)
+.env
+*.pem
+*.key

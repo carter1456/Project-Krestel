@@ -1,0 +1,18 @@
+[package]
+name = "kresteld"
+version = "0.1.0"
+edition = "2021"
+description = "Project Krestel host daemon: passive 4-stage NDJSON ingest, SQLite WAL incident index, pocket alert patterns, read-only local API"
+license = "MIT"
+publish = false
+
+# Zero external crates on purpose: small, auditable, and easy to cross-build for the
+# Orbic RC400L (ARMv7 Linux 3.18.x, 512 MB RAM). JSON is parsed by src/json.rs and
+# SQLite is used through a thin FFI layer (src/sqlite.rs) over the system libsqlite3.
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
