@@ -97,8 +97,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check Orbic installer shell syntax
-        run: bash -n scripts/orbic/install-krestel.sh
+      - name: Check Orbic shell scripts
+        run: |
+          bash -n scripts/orbic/install-krestel.sh
+          bash -n scripts/orbic/build-armv7.sh
+          sh -n scripts/orbic/probe-rc400l.sh
+          sh -n scripts/orbic/kresteld.init
 
   # ---------- Workflow YAML validation ----------
   workflow-yaml:
