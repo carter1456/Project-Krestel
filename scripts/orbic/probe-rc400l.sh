@@ -150,9 +150,11 @@ else
 fi
 echo "  pid 1: $(cat /proc/1/comm 2>/dev/null)"
 if have busybox; then echo "  busybox: $(busybox 2>&1 | head -1)"; fi
-for t in sqlite3 curl stty python3 opkg iw; do
+for t in sqlite3 curl stty python3 opkg iw start-stop-daemon update-rc.d ubus; do
   if have "$t"; then echo "  $t: yes"; else echo "  $t: no"; fi
 done
+[ -f /etc/rc.common ] && echo "  /etc/rc.common: present" || echo "  /etc/rc.common: absent"
+[ -f /etc/rc.local ] && echo "  /etc/rc.local: present" || echo "  /etc/rc.local: absent"
 sqlite_lib="no"
 for f in /lib/libsqlite3.so* /usr/lib/libsqlite3.so* /usr/lib64/libsqlite3.so*; do
   [ -e "$f" ] && { sqlite_lib="$f"; break; }
