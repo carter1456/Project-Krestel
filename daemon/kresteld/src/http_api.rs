@@ -993,7 +993,8 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         .to_string();
     let started_wall = sessions
         .iter()
-        .find_map(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string()));
+        .find(|r| r.first().and_then(|v| v.as_str()) == Some(sid.as_str()))
+        .and_then(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string()));
     // Full-session duration and total count are cheap indexed aggregates; the
     // dashboard itself only materializes the most recent bounded event window.
     let min_host = db.query_i64("SELECT COALESCE(MIN(host_ms), 0) FROM observations", &[]).unwrap_or(0);
