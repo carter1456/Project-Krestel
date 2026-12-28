@@ -4,6 +4,8 @@ Beginner-friendly wiring notes for the receive-only sensor backpack on the **Orb
 Nothing here has been built or measured on a real unit yet. Anything marked **BENCH-VERIFY** must be
 checked on your own hardware before you solder or close the case.
 
+> **Architecture hold — do not permanently solder the USB hub yet.** The RC400L USB-C port is documented as a charging/data connection and is used as a USB peripheral for host-side management. USB host/OTG mode on the exact RC400L board and firmware is not established. A USB hub requires the Orbic to act as the host and source VBUS. The internal hub + `/dev/ttyACM0` ESP32 design is only valid if that host role, power path, and device enumeration are proven on the actual PCB revision. If it cannot host, the design needs a different validated ESP32 link (for example, UART or an authenticated network transport).
+
 Diagram: [`../hardware/wiring-diagram.svg`](../hardware/wiring-diagram.svg)
 
 ![Project Krestel bench wiring diagram](../hardware/wiring-diagram.svg)
@@ -33,7 +35,7 @@ Diagram: [`../hardware/wiring-diagram.svg`](../hardware/wiring-diagram.svg)
 
 ## 2. Orbic internal USB pads → USB hub
 
-The RC400L has one external USB-C port. The hub taps the internal USB data pads **behind** that port.
+The RC400L has one external USB-C port. The proposed hub taps the internal USB data pads **behind** that port. This is a conceptual topology only; it requires proof that the SoC/controller can operate as a USB host and provide a compliant VBUS source. The current documentation does not establish either fact.
 
 | Orbic internal pad | Hub upstream pin | Wire | Notes |
 | :--- | :--- | :--- | :--- |
@@ -45,7 +47,7 @@ The RC400L has one external USB-C port. The hub taps the internal USB data pads 
 Tips:
 * Find D+/D− by tracing the USB-C receptacle pins with the power off and battery unplugged, then confirm continuity with a multimeter. Pad positions differ between PCB revisions, so do not copy a photo from another unit blindly.
 * Keep D+ and D− the same length, short, and twisted together.
-* Force USB host (OTG) mode on boot. Whether this unit can be USB host while charging is **BENCH-VERIFY** (see checklist).
+* Do not force USB host mode or attach a hub until host capability has been demonstrated on the exact unit. Whether this unit can be USB host while charging remains **UNVERIFIED**.
 
 ---
 
@@ -75,10 +77,7 @@ The Wi-Fi antenna goes along the **bottom-right rim**, away from the CC1101.
 | 5V | 5V pin |
 | GND | GND |
 
-The ESP32-S3 shows up as `/dev/ttyACM0` (USB-CDC; firmware built with `ARDUINO_USB_MODE=1` and
-`ARDUINO_USB_CDC_ON_BOOT=1`). Telemetry is **one way in software**: the sensor only sends NDJSON
-lines out, and the firmware throws away any bytes the host sends in. The USB wires themselves are
-still normal two-way USB wires.
+If the Orbic successfully enumerates the ESP32-S3 as a USB CDC device, it should expose a tty node (the exact name must be discovered; do not hard-code `/dev/ttyACM0` without checking). Firmware is built with `ARDUINO_USB_MODE=1` and `ARDUINO_USB_CDC_ON_BOOT=1`. Telemetry is **one way in software**: the sensor only sends NDJSON lines out, and the firmware throws away any bytes the host sends in. This section is conditional on the USB-host architecture gate above.
 
 ---
 
@@ -154,7 +153,7 @@ Do these **before soldering** the permanent build:
 
 - [ ] Back up anything important on the Orbic; confirm you can still boot it normally.
 - [ ] Identify D+, D− and GND pads on **your** PCB revision with a multimeter (power off, battery unplugged). **BENCH-VERIFY**
-- [ ] Confirm the RC400L can act as USB host (OTG). **BENCH-VERIFY**
+- [ ] Confirm the RC400L can act as USB host (OTG), enumerate a CDC device, and source VBUS on the exact PCB/firmware revision. **ARCHITECTURE GATE — MUST PASS BEFORE SOLDERING**
 - [ ] Confirm the Wi-Fi adapter enumerates and supports monitor mode on kernel `3.18.x`. **BENCH-VERIFY**
 - [ ] Check the ESP32-S3 SuperMini pin labels against `cc1101_driver.h` (GPIO12/13/11/10/9/8). **BENCH-VERIFY**
 - [ ] Check CC1101 module pin names and that it is a 3.3 V module.
