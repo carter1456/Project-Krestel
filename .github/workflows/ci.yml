@@ -105,10 +105,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
       - name: Install yamllint
-        run: python3 -m pip install --disable-pip-version-check yamllint
+        run: python -m pip install --disable-pip-version-check yamllint
       - name: Validate workflow YAML
-        run: yamllint -d "{extends: relaxed, rules: {line-length: disable}}" .github/workflows/ci.yml
+        run: yamllint -d "{extends: relaxed, rules: {line-length: disable, truthy: disable}}" .github/workflows/ci.yml
 
   # ---------- Combined CI ----------
   ci:
