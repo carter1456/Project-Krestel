@@ -1,0 +1,129 @@
+# Project Krestel — Hardware Validation Gates
+
+Status: **NOT HARDWARE-VALIDATED**. This document defines the evidence required before calling a Krestel build deployable. A source review, host unit test, or successful cross-compile is not a hardware test.
+
+Do not solder the permanent assembly, close the enclosure, enable irreversible ESP32 eFuses, or describe a radio path as operational until its relevant gate below has passed and the results are recorded.
+
+## 1. Record the exact test article
+
+For every test run, record:
+
+- Orbic Speed RC400L hardware / PCB revision, firmware build, kernel version, and available userspace / init implementation.
+- ESP32-S3 board/module marking, flash size, USB interface mode, and firmware commit SHA.
+- CC1101 module manufacturer, board revision, crystal marking/frequency, and antenna used.
+- Wi-Fi adapter exact chipset, USB ID, kernel driver, and regulatory domain, if fitted.
+- Battery part number, capacity marking, protection circuit, boost converter, USB hub, and power-mux parts.
+- Krestel daemon commit SHA, compiler target triple, libc ABI, SQLite library version, and binary hash.
+- Test date, instruments (including calibration status), operator, raw logs, and pass/fail result.
+
+A result applies only to the recorded hardware and software combination. Do not generalize it to other board revisions or adapter variants.
+
+## 2. Build and artifact integrity
+
+| Gate | Pass criteria | Evidence to retain |
+| --- | --- | --- |
+| Portable firmware core | Host tests compile with warnings treated as errors and all tests pass. | CI run URL and full test log. |
+| ESP32-S3 target | Both PlatformIO environments esp32s3-supermini and esp32s3-locked compile with the resolved framework and library versions. | CI run URL, PlatformIO package versions, ELF and firmware hashes. |
+| Receive-only audit | Source audit and linked locked-firmware audit both pass. | Audit logs and exact ELF hash. |
+| Daemon host build | Rust tests pass; release binary builds for the actual Orbic CPU architecture and userspace ABI. | rustc -Vv, target triple, linker details, binary hash. |
+| Runtime compatibility | Binary starts on the actual Orbic firmware, finds the expected SQLite shared library, creates the data layout, and survives reboot. | uname -a, file / readelf output, startup logs, reboot test. |
+| Installer | Syntax and static checks pass; install, upgrade, stop, start, status, and uninstall/recovery procedures are exercised on a disposable test installation. | Command transcript and resulting filesystem/service state. |
+
+A target compile is necessary but does not prove that a binary can execute on the Orbic. Confirm the actual CPU ABI, libc (for example, glibc versus Android/Bionic), dynamic linker, and SQLite availability before selecting a Rust target.
+
+## 3. ESP32-S3 and CC1101 bench gates
+
+Perform these tests on a current-limited bench supply before connecting the sensor to the Orbic battery or closing the enclosure.
+
+### Electrical and boot
+
+- Verify every connection against the exact board/module silkscreen and schematic; do not infer pin positions from another revision.
+- Confirm CC1101 VCC remains within its specified 3.3 V supply range during boot, retune, BLE activity, and USB output.
+- Check for shorts, reversed polarity, unexpected back-powering, and excessive regulator heating.
+- Confirm USB enumeration, stable reset behavior, and that the firmware reports its exact build identity and receive-only lock manifest.
+- Confirm the sensor recovers from USB disconnect/reconnect without requiring a manual reset.
+
+### CC1101 identity and receive path
+
+- Read and record PARTNUM and VERSION over SPI. Treat all-zero, all-one, or unstable reads as a failed hardware probe.
+- Read back critical configuration registers after initialization and after each retune; compare against the intended configuration.
+- Use a known, lawful, low-power test source in a shielded or otherwise controlled setup. Do not transmit over the air outside an authorized test arrangement.
+- Verify actual center frequency, receiver bandwidth, modulation assumptions, RSSI response, sensitivity, and false-trigger rate independently for every configured band.
+- Repeat measurements across multiple signal levels and with the antenna disconnected / terminated as appropriate to establish the noise baseline.
+- Verify retune gaps are reported and that coverage never claims simultaneous reception across frequencies.
+- Force a missing-device condition and confirm Sub-GHz acquisition stays disabled and reports subghz_sensor_unavailable; it must not create observations from a floating SPI bus.
+
+The frequency words, crystal assumption, RSSI offset, calibration registers, OOK settings, and GPIO mapping remain bench-verification items until these tests pass.
+
+### BLE passive scan
+
+- Confirm the scanner starts and remains in passive mode after repeated resets.
+- Use an independent BLE protocol capture in a controlled lab to verify the sensor does not send scan requests, connect, advertise, or initiate GATT traffic.
+- Compare received advertisement counts against a known test advertiser and record missed packets, duplicate behavior, queue drops, and CPU / heap use.
+- Exercise queue saturation and confirm drop counters increase without memory corruption or a watchdog reset.
+
+A compile-time setting is not sufficient evidence that the radio emitted no active scan traffic; verify over the air.
+
+## 4. Orbic host and acquisition gates
+
+- Confirm USB host / OTG operation on the exact RC400L firmware while charging and while operating from battery.
+- Enumerate each attached USB device and record vendor/product IDs, driver binding, and kernel logs.
+- Verify the ESP32 serial device path is stable across cold boot, warm reboot, unplug/replug, and hub re-enumeration. Do not assume /dev/ttyACM0 is permanent.
+- Verify the daemon opens the sensor read-only and never sends commands or writes bytes to the serial device.
+- Exercise missing device, disconnect, reconnect, partial NDJSON line, malformed JSON, invalid UTF-8, oversize line, burst traffic, and sustained traffic.
+- Confirm every rejected input is quarantined with bounded memory use, and that a reconnect does not silently concatenate partial records.
+- Confirm sensor boot IDs / monotonic clock resets are represented as new clock segments; do not correlate unrelated clock epochs.
+- Record actual USB throughput, event loss, line latency, and sensor queue overflow during a sustained run.
+
+### Cellular and Wi-Fi are separate acquisition projects
+
+The current installer / serial path must not be represented as native cellular or Wi-Fi acquisition. Before either radio is called operational, it needs:
+
+1. A verified supported interface on the actual Orbic firmware and kernel.
+2. A documented, read-only acquisition method and permissions.
+3. A parser tested against captured fixtures and malformed input.
+4. Explicit channel / band coverage and gap accounting.
+5. A hardware test with known signals and independently checked observations.
+6. A statement of what the interface cannot observe.
+
+Do not infer cellular diagnostic access from the presence of a Qualcomm modem or infer monitor-mode support from a Wi-Fi chipset name.
+
+## 5. Daemon, API, storage, and long-run gates
+
+- Run cargo test and all firmware host tests on every release candidate.
+- Test the daemon with the actual serial device, not only replay files and FIFOs.
+- Verify the HTTP API binds to loopback by default. Do not expose it to a LAN or hotspot clients until authentication and a documented remote-access threat model exist.
+- Test malformed request lines, oversized headers, slow clients, repeated connections, SSE reconnects, and clients that disconnect without reading.
+- Run at least 24-hour soak tests with realistic event rates; record RSS, heap, CPU, thread count, file descriptors, event throughput, and dropped events.
+- Test a database restart after forced power loss. Confirm WAL recovery, schema compatibility, and no loss of already committed observations.
+- Fill the capture quota and verify rotation deletes only eligible capture files, never the SQLite database, WAL, or shared-memory files.
+- Test export and dashboard endpoints with large datasets. Responses must be bounded and paginated; no endpoint should require loading the entire observation history into RAM.
+- Verify that logs and exports do not leak credentials, private identifiers, or unnecessary raw payloads.
+
+## 6. Power, thermal, and enclosure gates
+
+- Measure battery-side and 5 V rail current for Orbic-only, BLE-only, CC1101-only, Wi-Fi (if implemented), typical active, and all-radio peak conditions.
+- Measure boost efficiency under load, rail ripple, transient droop, and startup current.
+- Verify charging and sensor operation simultaneously without USB VBUS backfeed or battery protection trips.
+- Measure battery, modem, ESP32, CC1101, hub, and boost-converter temperatures during a multi-hour run at realistic ambient temperature.
+- Measure actual runtime to the device's safe low-battery cutoff; do not publish estimates as measured runtime.
+- Re-check RF performance with the final enclosure, shielding, antennas, battery, and all radios operating. Shielding and antenna placement can detune or desensitize the receiver.
+
+## 7. Release decision
+
+A release may be called **bench-validated** only when the relevant electrical, radio, host, and soak gates have passed with retained evidence.
+
+A release may be called **RC400L hardware-validated** only when the exact Orbic model / firmware / PCB revision has passed the host, acquisition, power, and recovery gates.
+
+A release may be called **field-ready** only after a controlled field trial confirms coverage reporting, reconnect behavior, alert quality, storage behavior, battery runtime, and safe operation over the intended duration.
+
+Until then, use the precise labels:
+
+- **Implemented** — code exists.
+- **Host-tested** — host-side tests pass.
+- **Target-compiled** — the target firmware or daemon binary compiles.
+- **Bench-validated** — the relevant physical subsystem passed documented bench tests.
+- **RC400L-validated** — the exact Orbic configuration passed its documented tests.
+- **Field-validated** — the complete assembly passed a documented field trial.
+
+Never promote a feature to a higher status based only on a lower status.
