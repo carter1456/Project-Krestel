@@ -873,8 +873,11 @@ pub fn coverage_payload(db: &Db) -> Json {
             ])
         })
         .collect();
+    let total_observations = db.query_i64("SELECT COUNT(*) FROM observations", &[]).unwrap_or(0);
     Json::obj(vec![
         ("session_duration_s", Json::float(duration_s.round())),
+        ("window_observations", Json::int(events.len() as i64)),
+        ("window_limited", Json::Bool(total_observations > events.len() as i64)),
         (
             "wifi",
             Json::obj(vec![
