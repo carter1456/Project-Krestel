@@ -230,7 +230,11 @@ echo "HTTP bind:    $BIND_ADDR"
 echo "Boot start:   $BOOT_REGISTRATION"
 echo ""
 echo "Check status: /etc/init.d/kresteld status"
-echo "View logs:    tail -f /var/log/krestel/kresteld.log"
+if [ "$INIT_KIND" = "procd" ]; then
+  echo "View logs:    logread | grep kresteld"
+else
+  echo "View logs:    tail -f /var/log/krestel/kresteld.log"
+fi
 echo "API:          http://$BIND_ADDR/api/v1/health"
 echo ""
 echo "Security: HTTP is loopback-only by default. Do not change --bind to a"
