@@ -42,6 +42,8 @@ A result applies only to the recorded hardware and software combination. Do not 
 | Runtime compatibility | Binary starts on the actual Orbic firmware, finds the expected SQLite shared library, creates the data layout, and survives reboot. | uname -a, file / readelf output, startup logs, reboot test. |
 | Installer | Syntax and static checks pass; install, upgrade, stop, start, status, and uninstall/recovery procedures are exercised on a disposable test installation. | Command transcript and resulting filesystem/service state. |
 
+CI now produces a statically linked ARMv7 musl daemon candidate and runs a replay/SQLite smoke test under QEMU using a Cortex-A7 CPU model. This validates basic 32-bit ARM execution and SQLite integration, but QEMU is not the RC400L kernel, userspace, USB stack, or physical device.
+
 A target compile is necessary but does not prove that a binary can execute on the Orbic. Existing RC400L community tooling identifies an ARMv7 hard-float musl target (`armv7-unknown-linux-musleabihf`) for at least one firmware family, but this must be confirmed against the exact unit with `uname -m`, `file`, `readelf`, and the dynamic linker before selecting a target. The daemon currently links SQLite through FFI, so confirm whether the Orbic has a compatible `libsqlite3` or build/link SQLite statically. Do not assume glibc or Bionic.
 
 ## 3. ESP32-S3 and CC1101 bench gates
