@@ -99,7 +99,7 @@ Proposed enclosure concept only: add-on modules may eventually sit inside a **12
 ## 3. Software Architecture & Standardized Event Protocol
 Two-layer split designed for low RAM/CPU overhead, clean open-source boundaries, and independent testing:
 
-* **Layer 1 — `krestel-rf` (ESP32-S3, C++ / FreeRTOS or ESP-IDF):** Receive-only RF & passive BLE acquisition with a small serial ring buffer so brief USB hiccups do not drop observations. Emits versioned NDJSON events and periodic heartbeats over `/dev/ttyACM0`. **Explicitly enforces receive-only operation on the CC1101.**
+* **Layer 1 — `krestel-rf` (ESP32-S3, C++ / Arduino-ESP32):** Firmware is target-compiled in CI and designed for receive-only CC1101 acquisition plus passive BLE scanning, with a bounded serial ring buffer and versioned NDJSON heartbeats. Actual CC1101 RF calibration, BLE over-the-air passivity, USB CDC enumeration, queue-loss behavior, and physical sensor operation are **not bench-validated**. The firmware's receive-only gate is source-audited and its locked ELF is audited in CI.
 * **Layer 2 — `kresteld` (Orbic Linux, Rust):** The implemented path currently consumes replay files, stdin, FIFO/PTY, or read-only serial NDJSON. The following native sources are planned, not implemented:
   1. **Acquisition targets:** Qualcomm `/dev/diag` (exclusive DIAG ownership and controlled logging setup required), Wi-Fi monitor-mode capture (`mon0`, adapter/driver not selected), and ESP32 `/dev/ttyACM*` NDJSON (only if the Orbic USB-host architecture is proven).
 
