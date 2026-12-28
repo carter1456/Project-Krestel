@@ -32,7 +32,7 @@ Save the complete report. In particular, record:
 - USB role information exposed by sysfs and the actual serial device node after connecting the ESP32.
 - Whether the installed Wi-Fi driver advertises monitor mode.
 
-The probe is read-only. It does not open `/dev/diag`, change USB roles, or load drivers.
+The probe is read-only. It does not open `/dev/diag`, change USB roles, or load drivers. It also reports whether the detected init system has `start-stop-daemon`, `update-rc.d`, `/etc/rc.common`, or `/etc/rc.local` available for boot registration.
 
 **Do not solder the internal USB hub until the exact RC400L board/firmware proves USB-host operation, VBUS sourcing, and ESP32 CDC enumeration.** The USB-C port's documented charging/data role does not prove it can host a USB peripheral. See [hardware validation](../../docs/hardware-validation.md).
 
