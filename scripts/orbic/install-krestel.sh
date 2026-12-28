@@ -47,6 +47,14 @@ if [ "$HTTP_PORT" -lt 1 ] || [ "$HTTP_PORT" -gt 65535 ]; then
   echo "Port must be between 1 and 65535" >&2
   exit 2
 fi
+case "$BIND_HOST" in
+  127.0.0.1|localhost) ;;
+  *)
+    echo "ERROR: remote binding is disabled until API authentication is implemented" >&2
+    echo "Use 127.0.0.1 and access the dashboard through an authenticated tunnel/ADB forward." >&2
+    exit 2
+    ;;
+esac
 BIND_ADDR="$BIND_HOST:$HTTP_PORT"
 
 echo "== Project Krestel install for Orbic RC400L =="
