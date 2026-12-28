@@ -107,6 +107,11 @@ bool Cc1101Rx::begin() {
   const uint8_t pn = read_status(PARTNUM);
   const uint8_t ver = read_status(VERSION);
   present_ = !((pn == 0x00 && ver == 0x00) || (pn == 0xFF && ver == 0xFF));
+  if (!present_) {
+    // Do not configure or tune an absent device. Floating MISO can otherwise
+    // make later RSSI reads look like real RF activity.
+    return false;
+  }
 
   strobe(CC1101_SIDLE);
 
