@@ -50,11 +50,13 @@ impl Correlator {
     }
 
     fn related(inc: &Incident, m: &Member) -> bool {
-        // Same session is required by caller. Related if same radio, same family,
-        // or different radios close in time (cross-radio story). Temporal closeness
-        // is already enforced by the window, so cross-radio observations inside the
-        // window are treated as related context.
-        inc.radios.iter().any(|r| r == &m.radio) || inc.family == m.family || !inc.radios.is_empty()
+        // Time proximity is a candidate filter, not evidence that two radios share
+        // a cause. Until observations carry a validated cross-radio correlation key,
+        // only observations from the same radio are merged. This prevents unrelated
+        // BLE/Wi-Fi/cellular activity in a busy environment becoming one incident.
+        // Cross-radio context remains available in the raw timeline and can be linked
+        // later when a concrete shared identifier or independently justified rule exists.
+        inc.radios.iter().any(|r| r == &m.radio)
     }
 
     fn within(&self, inc: &Incident, t: u64) -> bool {
@@ -165,5 +167,61 @@ impl Correlator {
             }
             inc.dirty = true;
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acquisition::{Confidence, Urgency};
+
+    fn member(id: i64, radio: &str, family: Family, host_ms: u64) -> Member {
+        Member {
+            observation_id: id,
+            host_ms,
+            radio: radio.to_string(),
+            sensor_id: format!("sensor-{radio}"),
+            event_type: "test_observation".to_string(),
+            family,
+            urgency: Urgency::Yellow,
+            confidence: Confidence::Low,
+            headline: "test observation".to_string(),
+        }
+    }
+
+    #[test]
+    fn same_radio_observations_inside_window_share_incident() {
+        let mut c = Correlator::new(15_000);
+        c.add("session-a", member(1, "wifi", Family::WifiOther, 1_000));
+        c.add("session-a", member(2, "wifi", Family::WifiCopycat, 2_000));
+        assert_eq!(c.incidents().len(), 1);
+        assert_eq!(c.incidents()[0].members, vec![1, 2]);
+    }
+
+    #[test]
+    fn different_radios_are_not_merged_by_time_alone() {
+        let mut c = Correlator::new(15_000);
+        c.add("session-a", member(1, "wifi", Family::Generic, 1_000));
+        c.add("session-a", member(2, "ble", Family::Generic, 1_100));
+        assert_eq!(c.incidents().len(), 2);
+        assert_eq!(c.incidents()[0].radios, vec!["wifi"]);
+        assert_eq!(c.incidents()[1].radios, vec!["ble"]);
+    }
+
+    #[test]
+    fn observations_from_different_sessions_never_share_incident() {
+        let mut c = Correlator::new(15_000);
+        c.add("session-a", member(1, "wifi", Family::WifiOther, 1_000));
+        c.add("session-b", member(2, "wifi", Family::WifiOther, 1_100));
+        assert_eq!(c.incidents().len(), 2);
+    }
+
+    #[test]
+    fn same_radio_outside_window_starts_new_incident() {
+        let mut c = Correlator::new(1_000);
+        c.add("session-a", member(1, "wifi", Family::WifiOther, 1_000));
+        c.add("session-a", member(2, "wifi", Family::WifiOther, 2_001));
+        assert_eq!(c.incidents().len(), 2);
     }
 }
