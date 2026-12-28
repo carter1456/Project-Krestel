@@ -4,8 +4,10 @@
 #   scripts/orbic/build-armv7.sh            # report toolchains, build if possible
 #   scripts/orbic/build-armv7.sh --check    # report only
 #
-# Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. Prefer a musl build
-# (armv7-unknown-linux-musleabihf) only when the exact device userspace is musl.
+# Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. A fully static musl
+# build can run on a compatible glibc or musl userspace because it carries its
+# own C runtime; CPU ABI and kernel compatibility still require device testing.
+# Dynamic builds must match the device libc and SQLite runtime.
 # SQLite linking defaults to the versioned runtime library libsqlite3.so.0.
 # For a bundled archive, set KRESTELD_SQLITE_LINK_KIND=static,
 # KRESTELD_SQLITE_LIB=sqlite3, and KRESTELD_SQLITE_LIB_DIR=/path/to/armv7/lib.
@@ -64,21 +66,18 @@ RESULT: cannot cross-compile for ARMv7 on this machine yet.
 Missing: an ARMv7 Rust standard library target and/or an ARMv7 C linker.
 
 To prepare a build machine:
-  # Install rustup, then the Rust target matching the probed userspace:
+  # Install rustup and an ARMv7 hard-float target/toolchain.
+  # For a self-contained build, prefer the musl target and a static SQLite archive:
   rustup target add armv7-unknown-linux-musleabihf
-  # Also install a matching ARMv7 musl cross-toolchain (for example, armv7-unknown-linux-musleabihf-gcc)
-  # and its ARMv7 musl SQLite development library.
-  # Do NOT pair the musl Rust target with gcc-arm-linux-gnueabihf.
-  #
-  # Only if the device probe proves a glibc userspace:
-  sudo apt-get install gcc-arm-linux-gnueabihf
-  rustup target add armv7-unknown-linux-gnueabihf
-  # The glibc target must also link against an ARMv7 glibc SQLite development library.
+  # Install an ARMv7 musl cross-toolchain (for example, armv7-unknown-linux-musleabihf-gcc).
+  # For dynamic linking instead, match the exact libc and SQLite ABI reported by the device:
+  #   glibc: gcc-arm-linux-gnueabihf + armv7-unknown-linux-gnueabihf
+  #   musl:  matching ARMv7 musl cross-toolchain + armv7-unknown-linux-musleabihf
 
-Then re-run this script. The RC400L kernel is 3.18.x; a musl build avoids
-C library version mismatches. SQLite must be available as a compatible ARMv7 library at link time. For a
-musl/static build, provide an ARMv7 musl-compatible libsqlite3.a; for a
-glibc build, use a matching ARMv7 libsqlite3.so or .a. The daemon supports KRESTELD_SQLITE_LINK_KIND=dylib|static, KRESTELD_SQLITE_LIB,
+Then re-run this script. The RC400L kernel is 3.18.x. A static musl build
+avoids dependence on the device's libc and SQLite shared-library versions,
+but still needs the correct ARMv7 hard-float ABI and supported kernel syscalls.
+For a dynamic build, use a matching ARMv7 libsqlite3.so.0 or development library. The daemon supports KRESTELD_SQLITE_LINK_KIND=dylib|static, KRESTELD_SQLITE_LIB,
 and KRESTELD_SQLITE_LIB_DIR. The default is the versioned dynamic library
 libsqlite3.so.0.
 EOF
