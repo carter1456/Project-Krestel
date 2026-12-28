@@ -568,7 +568,7 @@ fn http_server_bounds_concurrent_connections() {
             ready = true;
             break;
         }
-        thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert!(ready, "HTTP server did not start listening");
 
