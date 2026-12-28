@@ -856,22 +856,21 @@ pub fn coverage_payload(db: &Db) -> Json {
 
 /// Receive-only lock status as reported by the sensors themselves.
 pub fn locks_payload(db: &Db) -> Json {
+    // Count historical violations in SQL; only the recent bounded window is
+    // needed to report the latest heartbeat counters and lock state.
+    let violations = db
+        .query_i64("SELECT COUNT(*) FROM observations WHERE event_type='rx_lock_violation'", &[])
+        .unwrap_or(0);
+    let manifest_seen = db
+        .query_i64("SELECT COUNT(*) FROM observations WHERE event_type='rx_lock_manifest'", &[])
+        .unwrap_or(0) > 0;
     let events = raw_events(db);
-    let mut violations = 0i64;
     let mut last_violation_count: Option<i64> = None;
     let mut last_ignored: Option<i64> = None;
-    let mut manifest_seen = false;
     let mut last_lock_state = "unknown".to_string();
     let mut per_sensor: Vec<Json> = Vec::new();
     for (_, _, e) in &events {
-        let et = ev_str(e, &["classification", "event_type"]).unwrap_or("");
         let m = e.get("measurements");
-        if et == "rx_lock_violation" {
-            violations += 1;
-        }
-        if et == "rx_lock_manifest" {
-            manifest_seen = true;
-        }
         if let Some(v) = m.and_then(|m| m.get("lock_violation_count")).and_then(|v| v.as_i64()) {
             last_violation_count = Some(v);
         }
