@@ -94,7 +94,8 @@ fn detection_preserves_low_confidence_and_wording_rules() {
     assert!(d.alertable, "single low-confidence indicator must be surfaced");
     assert_eq!(d.urgency, Urgency::Orange);
     assert_eq!(d.confidence, Confidence::Low);
-    assert_eq!(d.family, Family::Stingray);
+    assert_eq!(d.family, Family::CellOther);
+    assert!(d.notes.iter().any(|n| n.contains("does not identify an interception system")));
 
     let sub = r#"{"schema_version":"1.0","sensor_id":"esp32-cc1101","session_id":"s","monotonic_ms":10,"wall_time":null,"event_kind":"observation","radio_context":{"radio":"subghz","frequency_mhz":433.92},"measurements":{"repeats_in_window":3},"classification":{"event_type":"subghz_repeated_pattern","urgency":"orange","observed_vs_inferred":"observed","reasons":["repeats"]},"confidence":"medium"}"#;
     let ev = parse_event_line(sub).unwrap();
@@ -119,8 +120,8 @@ fn detection_preserves_low_confidence_and_wording_rules() {
 #[test]
 fn blunt_headlines_follow_confidence_not_urgency() {
     let ev = parse_event_line(CELL_LOW).unwrap();
-    assert_eq!(headline(Family::Stingray, "cell_identity_request_imsi", Confidence::Low, &ev), "Odd cell tower ID request");
-    assert_eq!(headline(Family::Stingray, "cell_identity_request_imsi", Confidence::Medium, &ev), "Odd cell tower ID request");
+    assert_eq!(headline(Family::CellOther, "cell_identity_request_imsi", Confidence::Low, &ev), "Unusual cellular identity request");
+    assert_eq!(headline(Family::CellOther, "cell_identity_request_imsi", Confidence::Medium, &ev), "Unusual cellular identity request");
     assert_eq!(headline(Family::Stingray, "cell_imsi_catcher_correlated", Confidence::High, &ev), "Likely Stingray detected");
     assert_eq!(headline(Family::Stingray, "cell_imsi_catcher_correlated", Confidence::Confirmed, &ev), "Stingray detected");
     assert_eq!(headline(Family::WifiCopycat, "wifi_duplicate_ssid", Confidence::High, &ev), "Likely fake Wi-Fi copycat");
@@ -246,7 +247,7 @@ fn sqlite_wal_batch_and_baseline_history_preserves_original() {
         .unwrap();
     assert_eq!(hist[0][0].as_str(), Some("orange"));
     assert_eq!(hist[0][1].as_str(), Some("low"));
-    assert_eq!(hist[0][2].as_str(), Some("Odd cell tower ID request"));
+    assert_eq!(hist[0][2].as_str(), Some("Unusual cellular identity request"));
     assert_eq!(hist[1][3].as_str(), Some("still expected"));
 }
 
