@@ -89,10 +89,10 @@ Proposed enclosure concept only: add-on modules may eventually sit inside a **12
    * Do not solder to presumed internal `D+`/`D-` pads until the exact board revision and schematic/test-pad locations are identified.
    * Do not force USB Host (OTG) mode until host capability, role switching, VBUS source behavior, and charging coexistence are demonstrated on the exact unit.
    * If the RC400L cannot act as a host, redesign the ESP32 transport rather than attempting to force an unsupported USB topology.
-2. **Radio Isolation & Antennas:**
-   * **Sub-GHz (CC1101):** Upper-left corner with a compact **433/915 MHz helical coil antenna** (or dual-band flex PCB antenna) wired to SMA/U.FL.
-   * **BLE (ESP32-S3):** Ceramic/PCB antenna along the top edge, clear of the battery cell and copper shielding.
-   * **Monitor Wi-Fi (`mon0`):** Bare PCB dongle wired directly to Hub Port 1 with its antenna routed along the bottom-right rim, away from the CC1101.
+2. **Radio Isolation & Antennas — PROPOSED PLACEMENT ONLY:**
+   * **Sub-GHz (CC1101):** Proposed upper-left placement with a compact **433/915 MHz helical coil antenna** (or dual-band flex PCB antenna) wired to SMA/U.FL; matching and sensitivity are unmeasured.
+   * **BLE (ESP32-S3):** Proposed ceramic/PCB antenna along the top edge, clear of the battery cell and copper shielding; range and desense are unmeasured.
+   * **Monitor Wi-Fi (`mon0`):** Proposed bare PCB dongle on Hub Port 1; no adapter, antenna placement, monitor-mode driver, or coexistence behavior has been validated.
 
 ---
 
@@ -226,7 +226,7 @@ Glanceable pocket UI showing state instantly from arm's length:
 3. **Establish passive Wi-Fi capture** (`mon0`) with channel-priority profiles and explicit coverage/gap accounting.
 4. **Implement `krestel-rf` firmware** on ESP32-S3 for passive BLE and receive-only CC1101 acquisition.
 5. **Integrate the standardized versioned NDJSON event protocol** (monotonic + wall-clock timestamps).
-6. **Build aggressive detection & cross-radio correlation** (independent Urgency + Confidence scoring).
+6. **Build evidence-backed detection and correlation** (independent Urgency + Confidence scoring; cross-radio grouping only when shared evidence and clock alignment justify it).
 7. **Implement the 1.4" LCD interface and local post-field dashboard** (Coverage, Timeline, Feedback, Exports).
 8. **Run battery, thermal, storage-rotation, and extended field testing.**
 
