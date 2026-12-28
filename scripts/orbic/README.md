@@ -77,7 +77,7 @@ sh /tmp/install-krestel.sh \
   --bind 127.0.0.1
 ```
 
-The installer requires the dashboard's `index.html`, checks for `start-stop-daemon`, writes the service wrapper, and attempts boot registration through `update-rc.d`, SysV runlevel links, or `/etc/rc.local`. If none is available, it prints a warning: the service is installed and starts now, but automatic startup after reboot is **not configured**.
+The installer requires the dashboard's `index.html`, checks for `start-stop-daemon`, writes the service wrapper, and detects procd and generates a native `/etc/rc.common` service when present; otherwise it attempts boot registration through `update-rc.d`, SysV runlevel links, or `/etc/rc.local`. If none is available, it prints a warning: the service is installed and starts now, but automatic startup after reboot is **not configured**. Procd logs are available through `logread`; SysV logs are written to `/var/log/krestel/kresteld.log`.
 
 The dashboard/API binds to loopback by default. Do not expose it to hotspot clients or a LAN until authentication is implemented.
 
