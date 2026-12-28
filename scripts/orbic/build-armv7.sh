@@ -4,11 +4,11 @@
 #   scripts/orbic/build-armv7.sh            # report toolchains, build if possible
 #   scripts/orbic/build-armv7.sh --check    # report only
 #
-# Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. Prefer a static musl build
-# (armv7-unknown-linux-musleabihf) so the binary does not depend on the hotspot's
-# C library version. SQLite: kresteld links libsqlite3 dynamically by default
-# (libsqlite3.so.0). For a fully static binary, provide a static libsqlite3.a for
-# ARMv7 and set KRESTELD_SQLITE_LIB=sqlite3 plus RUSTFLAGS="-C target-feature=+crt-static".
+# Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. Prefer a musl build
+# (armv7-unknown-linux-musleabihf) only when the exact device userspace is musl.
+# SQLite uses #[link(name = "sqlite3")]; cross-linking requires a matching ARMv7
+# SQLite development library. A static musl build needs an ARMv7 musl libsqlite3.a.
+# This script does not support a KRESTELD_SQLITE_LIB override.
 
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -58,14 +58,17 @@ if [ -z "$target" ]; then
 RESULT: cannot cross-compile for ARMv7 on this machine yet.
 Missing: an ARMv7 Rust standard library target and/or an ARMv7 C linker.
 
-To prepare a Debian/Ubuntu build machine:
-  sudo apt-get install gcc-arm-linux-gnueabihf
-  # rustup (not the distro rustc) can add the target standard library:
+To prepare a build machine:
+  # Install rustup, then the Rust target matching the probed userspace:
   rustup target add armv7-unknown-linux-musleabihf
-  # Install a matching ARMv7 musl cross-toolchain (arm-linux-musleabihf-gcc).
-  # Do not use arm-linux-gnueabihf-gcc for the musl target.
-  # Alternative only if the probe proves a glibc userspace:
-  # rustup target add armv7-unknown-linux-gnueabihf
+  # Also install a matching ARMv7 musl cross-toolchain (arm-linux-musleabihf-gcc)
+  # and its ARMv7 musl SQLite development library.
+  # Do NOT pair the musl Rust target with gcc-arm-linux-gnueabihf.
+  #
+  # Only if the device probe proves a glibc userspace:
+  sudo apt-get install gcc-arm-linux-gnueabihf
+  rustup target add armv7-unknown-linux-gnueabihf
+  # The glibc target must also link against an ARMv7 glibc SQLite development library.
 
 Then re-run this script. The RC400L kernel is 3.18.x; a musl build avoids
 C library version mismatches. SQLite must be available as a compatible ARMv7 library at link time. For a
