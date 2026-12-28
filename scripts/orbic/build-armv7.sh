@@ -12,7 +12,7 @@
 # For a bundled archive, set KRESTELD_SQLITE_LINK_KIND=static,
 # KRESTELD_SQLITE_LIB=sqlite3, and KRESTELD_SQLITE_LIB_DIR=/path/to/armv7/lib.
 
-set -u
+set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 crate="$(cd "$here/../../daemon/kresteld" && pwd)"
 check_only=0
