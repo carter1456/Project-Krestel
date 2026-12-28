@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check Orbic shell scripts
         run: |
-          bash -n scripts/orbic/install-krestel.sh
+          sh -n scripts/orbic/install-krestel.sh
           bash -n scripts/orbic/build-armv7.sh
           sh -n scripts/orbic/probe-rc400l.sh
           sh -n scripts/orbic/kresteld.init
