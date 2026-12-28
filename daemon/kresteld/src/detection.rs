@@ -75,7 +75,11 @@ pub fn family_for(ev: &Event) -> Family {
     }
     match ev.radio.as_str() {
         "cellular" => {
-            if has_any(t, &["imsi", "stingray", "identity_request", "null_cipher", "cipher_downgrade", "downgrade", "redirect", "imsi_catcher"]) {
+            // A single suspicious cellular indicator is not enough to identify
+            // a specific interception system. Reserve this family for explicit
+            // Stingray / IMSI-catcher signatures; preserve other indicators as
+            // cellular observations for review.
+            if has_any(t, &["stingray", "imsi_catcher"]) {
                 Family::Stingray
             } else {
                 Family::CellOther
@@ -208,8 +212,10 @@ fn detect_cell(ev: &Event, d: &mut Detection) {
     if ev.event_kind != "observation" {
         return;
     }
-    if d.family == Family::Stingray {
-        d.notes.push("single cellular indicator surfaced immediately; not waiting for corroboration".into());
+    if d.family == Family::Stingray
+        || has_any(&ev.event_type, &["identity_request", "imsi", "cipher", "downgrade", "redirect"])
+    {
+        d.notes.push("cellular indicator surfaced immediately; this observation alone does not identify an interception system".into());
         if let Some(id) = ev.meas_str("identity_requested") {
             d.notes.push(format!("identity requested: {}", id));
         }
@@ -304,5 +310,52 @@ fn detect_rf_status(ev: &Event, d: &mut Detection) {
                 d.routine = false;
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod cellular_classification_tests {
+    use super::*;
+    use crate::acquisition::{Confidence, Event, Urgency};
+    use crate::json::Json;
+
+    fn cellular_event(event_type: &str) -> Event {
+        Event {
+            schema_version: "1.0".into(),
+            sensor_id: "cell-diag0".into(),
+            session_id: "test-session".into(),
+            monotonic_ms: 1,
+            wall_time: None,
+            event_kind: "observation".into(),
+            radio: "cellular".into(),
+            event_type: event_type.into(),
+            urgency: Urgency::Orange,
+            observed_vs_inferred: "observed".into(),
+            reasons: Vec::new(),
+            confidence: Confidence::Low,
+            raw: Json::Null,
+            raw_line: String::new(),
+        }
+    }
+
+    #[test]
+    fn identity_request_is_not_mislabelled_as_stingray() {
+        let ev = cellular_event("cell_identity_request_imsi");
+        assert_eq!(family_for(&ev), Family::CellOther);
+        let d = detect(&ev, 1);
+        assert!(d.notes.iter().any(|n| n.contains("does not identify an interception system")));
+    }
+
+    #[test]
+    fn explicit_interception_signature_keeps_specific_family() {
+        let ev = cellular_event("stingray_signature");
+        assert_eq!(family_for(&ev), Family::Stingray);
+    }
+
+    #[test]
+    fn generic_cipher_downgrade_is_not_mislabelled_as_stingray() {
+        let ev = cellular_event("cell_cipher_downgrade");
+        assert_eq!(family_for(&ev), Family::CellOther);
     }
 }

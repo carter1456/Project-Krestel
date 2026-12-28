@@ -128,7 +128,22 @@ pub fn headline(family: Family, event_type: &str, confidence: Confidence, ev: &E
                 pretty_type(event_type)
             }
         }
-        Family::CellOther | Family::WifiOther | Family::Generic => {
+        Family::CellOther => {
+            if event_type.contains("identity_request") || event_type.contains("imsi") {
+                "Unusual cellular identity request".to_string()
+            } else if event_type.contains("cipher") {
+                "Cellular encryption change observed".to_string()
+            } else if event_type.contains("downgrade") {
+                "Cellular network downgrade observed".to_string()
+            } else if event_type.contains("redirect") {
+                "Cellular network redirect observed".to_string()
+            } else if blunt && ev.urgency >= Urgency::Orange {
+                format!("Likely unusual cellular activity: {}", pretty_type(event_type).to_lowercase())
+            } else {
+                pretty_type(event_type)
+            }
+        }
+        Family::WifiOther | Family::Generic => {
             if blunt && ev.urgency >= Urgency::Orange {
                 format!("Likely unusual activity: {}", pretty_type(event_type).to_lowercase())
             } else {
@@ -145,5 +160,50 @@ pub fn incident_headline(family: Family, event_type: &str, confidence: Confidenc
         format!("{} ({} radios)", base, radios)
     } else {
         base
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acquisition::{Confidence, Event, Urgency};
+    use crate::json::Json;
+
+    fn event(event_type: &str) -> Event {
+        Event {
+            schema_version: "1.0".into(),
+            sensor_id: "cell-diag0".into(),
+            session_id: "test-session".into(),
+            monotonic_ms: 1,
+            wall_time: None,
+            event_kind: "observation".into(),
+            radio: "cellular".into(),
+            event_type: event_type.into(),
+            urgency: Urgency::Orange,
+            observed_vs_inferred: "observed".into(),
+            reasons: Vec::new(),
+            confidence: Confidence::Low,
+            raw: Json::Null,
+            raw_line: String::new(),
+        }
+    }
+
+    #[test]
+    fn identity_request_headline_does_not_claim_stingray() {
+        let ev = event("cell_identity_request_imsi");
+        assert_eq!(
+            headline(Family::CellOther, &ev.event_type, Confidence::Low, &ev),
+            "Unusual cellular identity request"
+        );
+    }
+
+    #[test]
+    fn cipher_downgrade_headline_describes_observation_not_actor() {
+        let ev = event("cell_cipher_downgrade");
+        assert_eq!(
+            headline(Family::CellOther, &ev.event_type, Confidence::Low, &ev),
+            "Cellular encryption change observed"
+        );
     }
 }
