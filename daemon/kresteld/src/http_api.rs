@@ -370,6 +370,7 @@ pub fn route_with(db: &Db, data_dir: &Path, method: &str, path: &str, opts: &Ser
                             Json::str("/api/v1/alerts"),
                             Json::str("/api/v1/incidents"),
                             Json::str("/api/v1/observations?since=<id>"),
+                            Json::str("/api/v1/observations?before=<id>&limit=<n>"),
                             Json::str("/api/v1/coverage"),
                             Json::str("/api/v1/locks"),
                             Json::str("/api/v1/events/stream"),
