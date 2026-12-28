@@ -162,3 +162,48 @@ pub fn incident_headline(family: Family, event_type: &str, confidence: Confidenc
         base
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acquisition::{Confidence, Event, Urgency};
+    use crate::json::Json;
+
+    fn event(event_type: &str) -> Event {
+        Event {
+            schema_version: "1.0".into(),
+            sensor_id: "cell-diag0".into(),
+            session_id: "test-session".into(),
+            monotonic_ms: 1,
+            wall_time: None,
+            event_kind: "observation".into(),
+            radio: "cellular".into(),
+            event_type: event_type.into(),
+            urgency: Urgency::Orange,
+            observed_vs_inferred: "observed".into(),
+            reasons: Vec::new(),
+            confidence: Confidence::Low,
+            raw: Json::Null,
+            raw_line: String::new(),
+        }
+    }
+
+    #[test]
+    fn identity_request_headline_does_not_claim_stingray() {
+        let ev = event("cell_identity_request_imsi");
+        assert_eq!(
+            headline(Family::CellOther, &ev.event_type, Confidence::Low, &ev),
+            "Unusual cellular identity request"
+        );
+    }
+
+    #[test]
+    fn cipher_downgrade_headline_describes_observation_not_actor() {
+        let ev = event("cell_cipher_downgrade");
+        assert_eq!(
+            headline(Family::CellOther, &ev.event_type, Confidence::Low, &ev),
+            "Cellular encryption change observed"
+        );
+    }
+}
