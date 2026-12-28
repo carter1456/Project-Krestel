@@ -96,72 +96,38 @@ pub fn session_payload(db: &Db) -> Json {
     let sessions = db
         .query("SELECT session_id, first_wall, last_wall, events FROM sessions ORDER BY session_id", &[])
         .unwrap_or_default();
-    let events_rows = db
-        .query("SELECT raw_json FROM observations ORDER BY host_ms, id", &[])
+    let mut event_rows = db
+        .query(
+            "SELECT id, raw_json FROM observations ORDER BY host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_EVENT_LIMIT)],
+        )
         .unwrap_or_default();
+    event_rows.reverse();
+    let mut event_ids = Vec::new();
     let mut events = Vec::new();
-    for r in events_rows {
-        if let Some(s) = r.first().and_then(|v| v.as_str()) {
-            if let Ok(v) = Json::parse(s) {
-                events.push(v);
+    for row in event_rows {
+        if let (Some(id), Some(raw)) = (
+            row.first().and_then(|v| v.as_i64()),
+            row.get(1).and_then(|v| v.as_str()),
+        ) {
+            if let Ok(event) = Json::parse(raw) {
+                event_ids.push(id);
+                events.push(event);
             }
         }
     }
-    let inc_rows = db
+    let incidents = incidents_json_for(db, Some(&event_ids));
+    let mut baseline = db
         .query(
-            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms, id",
-            &[],
+            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_BASELINE_LIMIT)],
         )
         .unwrap_or_default();
-    let mut incidents = Vec::new();
-    for r in inc_rows {
-        let id = r[0].as_i64().unwrap_or(0);
-        let members = db
-            .query("SELECT observation_id FROM incident_members WHERE incident_id=?1 ORDER BY observation_id", &[Value::Int(id)])
-            .unwrap_or_default();
-        // observation_indexes are zero-based positions in the events array ordered by host_ms, id.
-        let mut indexes = Vec::new();
-        for m in members {
-            if let Some(oid) = m.first().and_then(|v| v.as_i64()) {
-                let pos = db
-                    .query_i64(
-                        "SELECT COUNT(*) FROM observations o WHERE (o.host_ms < (SELECT host_ms FROM observations WHERE id=?1)) OR (o.host_ms = (SELECT host_ms FROM observations WHERE id=?1) AND o.id < ?1)",
-                        &[Value::Int(oid)],
-                    )
-                    .unwrap_or(0);
-                indexes.push(Json::int(pos));
-            }
-        }
-        let radios = r[8].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
-        let reasons = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
-        let radio = match &radios {
-            Json::Arr(a) if a.len() == 1 => a[0].clone(),
-            Json::Arr(a) if a.len() > 1 => Json::str("multi"),
-            _ => Json::str("system"),
-        };
-        incidents.push(Json::obj(vec![
-            ("id", Json::str(format!("inc-{}", id))),
-            ("session_id", text_val(&r[1])),
-            ("start_host_ms", text_val(&r[2])),
-            ("end_host_ms", text_val(&r[3])),
-            ("radio", radio),
-            ("radios", radios),
-            ("urgency", text_val(&r[4])),
-            ("confidence", text_val(&r[5])),
-            ("event_type", text_val(&r[6])),
-            ("headline", text_val(&r[7])),
-            ("observed_vs_inferred", Json::str("inferred")),
-            ("observation_indexes", Json::Arr(indexes)),
-            ("reasons", reasons),
-            ("observation_count", text_val(&r[10])),
-        ]));
-    }
-    let baseline = db
-        .query(
-            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id",
-            &[],
-        )
-        .unwrap_or_default();
+    baseline.reverse();
+    let total_observations = db
+        .query_i64("SELECT COUNT(*) FROM observations", &[])
+        .unwrap_or(0);
+    let loaded_observations = events.len() as i64;
     let first = sessions.first();
     Json::obj(vec![
         ("is_example_data", Json::Bool(false)),
@@ -176,6 +142,14 @@ pub fn session_payload(db: &Db) -> Json {
         ("sessions", rows_to_json(sessions, &["session_id", "first_wall", "last_wall", "events"])),
         ("events", Json::Arr(events)),
         ("incidents", Json::Arr(incidents)),
+        (
+            "history_window",
+            Json::obj(vec![
+                ("total_observations", Json::int(total_observations)),
+                ("loaded_observations", Json::int(loaded_observations)),
+                ("truncated", Json::Bool(total_observations > loaded_observations)),
+            ]),
+        ),
         (
             "baseline_history",
             rows_to_json(
@@ -629,14 +603,21 @@ fn meta_value(db: &Db, key: &str) -> Option<String> {
 }
 
 fn raw_events(db: &Db) -> Vec<(i64, i64, Json)> {
-    raw_events_with_ids(db).into_iter().map(|(_, h, e)| (0, h, e)).collect()
+    raw_events_with_ids(db, DASHBOARD_EVENT_LIMIT)
+        .into_iter()
+        .map(|(_, h, e)| (0, h, e))
+        .collect()
 }
 
-/// (observation id, host_ms, raw event) ordered by host_ms, id.
-fn raw_events_with_ids(db: &Db) -> Vec<(i64, i64, Json)> {
-    let rows = db
-        .query("SELECT id, host_ms, raw_json FROM observations ORDER BY host_ms, id", &[])
+/// Most recent bounded observation window, returned in chronological order.
+fn raw_events_with_ids(db: &Db, limit: i64) -> Vec<(i64, i64, Json)> {
+    let mut rows = db
+        .query(
+            "SELECT id, host_ms, raw_json FROM observations ORDER BY host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(limit.clamp(1, DASHBOARD_EVENT_LIMIT))],
+        )
         .unwrap_or_default();
+    rows.reverse();
     rows.into_iter()
         .filter_map(|r| {
             let id = r.first().and_then(|v| v.as_i64())?;
