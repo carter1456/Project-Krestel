@@ -6,13 +6,13 @@
 #include <NimBLEDevice.h>
 
 #include <cstring>
+#include <atomic>
 
 namespace krestel {
 
 namespace {
 BleAdvCallback g_cb = nullptr;
-BlePassiveScanner* g_self = nullptr;
-volatile uint32_t g_received = 0;
+std::atomic<uint32_t> g_received{0};
 
 BleAddrType classify_addr(const NimBLEAddress& a) {
   const uint8_t t = a.getType();
@@ -31,7 +31,7 @@ BleAddrType classify_addr(const NimBLEAddress& a) {
 class ScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice* dev) override {
     if (g_cb == nullptr || dev == nullptr) return;
-    ++g_received;
+    g_received.fetch_add(1, std::memory_order_relaxed);
     BleAdvertisement adv;
     std::memset(&adv, 0, sizeof(adv));
     const NimBLEAddress& addr = dev->getAddress();
@@ -66,11 +66,10 @@ class ScanCallbacks : public NimBLEAdvertisedDeviceCallbacks {
 ScanCallbacks g_scan_cb;
 }  // namespace
 
-uint32_t BlePassiveScanner::received() const { return g_received; }
+uint32_t BlePassiveScanner::received() const { return g_received.load(std::memory_order_relaxed); }
 
 bool BlePassiveScanner::begin(BleAdvCallback cb) {
   g_cb = cb;
-  g_self = this;
   NimBLEDevice::init("");
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setAdvertisedDeviceCallbacks(&g_scan_cb, true /* wantDuplicates */);
