@@ -573,7 +573,7 @@ pub fn serve_with(data_dir: &Path, bind: &str, opts: ServeOptions) -> std::io::R
                             Ok(0) => break,
                             Ok(n) => {
                                 header.extend_from_slice(&chunk[..n]);
-                                if header.windows(4).any(|w| w == b"\\r\\n\\r\\n") {
+                                if header.windows(4).any(|w| w == b"\r\n\r\n") {
                                     break;
                                 }
                             }
