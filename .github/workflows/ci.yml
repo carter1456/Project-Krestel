@@ -103,6 +103,8 @@ jobs:
           bash -n scripts/orbic/build-armv7.sh
           sh -n scripts/orbic/probe-rc400l.sh
           sh -n scripts/orbic/kresteld.init
+          sh -n scripts/orbic/check-init-scripts.sh
+          sh scripts/orbic/check-init-scripts.sh
 
   # ---------- Workflow YAML validation ----------
   workflow-yaml:
