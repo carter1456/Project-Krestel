@@ -47,6 +47,33 @@ else
   echo "  /dev/diag not present"
 fi
 
+# The Qualcomm DIAG character device is exclusive on the RC400L. Report any
+# process already holding it before Krestel attempts to open it.
+diag_holders=""
+diag_holder_state="unknown"
+if have readlink && [ -d /proc ]; then
+  diag_holder_state="none"
+  for fd in /proc/[0-9]*/fd/*; do
+    [ -e "$fd" ] || continue
+    target="$(readlink "$fd" 2>/dev/null)"
+    case "$target" in
+      /dev/diag|"/dev/diag (deleted)")
+        pid="${fd#/proc/}"
+        pid="${pid%%/*}"
+        comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+        [ -n "$comm" ] || comm="unknown"
+        diag_holders="${diag_holders}${diag_holders:+, }${pid}:${comm}"
+        diag_holder_state="held"
+        ;;
+    esac
+  done
+fi
+case "$diag_holder_state" in
+  held) echo "  DIAG open handles: $diag_holders" ;;
+  none) echo "  DIAG open handles: none detected" ;;
+  *) echo "  DIAG open handles: unable to inspect /proc file descriptors" ;;
+esac
+
 echo
 echo "== framebuffer =="
 fb=0
@@ -64,7 +91,7 @@ if [ -d /sys/bus/usb/devices ]; then
 else
   echo "  /sys/bus/usb/devices not present"
 fi
-for f in /sys/class/android_usb/android0/state /sys/class/udc/*/state /sys/devices/platform/msm_hsusb/host_mode /sys/kernel/debug/msm_otg/mode; do
+for f in /sys/class/android_usb/android0/state /sys/class/udc/*/state /sys/devices/platform/msm_hsusb/host_mode /sys/kernel/debug/msm_otg/mode /sys/class/usb_role/*/role; do
   [ -r "$f" ] && echo "  $f: $(cat "$f" 2>/dev/null)"
 done
 if have lsusb; then echo "  lsusb:"; lsusb 2>/dev/null | sed 's/^/    /'; else echo "  lsusb: not installed"; fi
@@ -126,13 +153,27 @@ if have busybox; then echo "  busybox: $(busybox 2>&1 | head -1)"; fi
 for t in sqlite3 curl stty python3 opkg iw; do
   if have "$t"; then echo "  $t: yes"; else echo "  $t: no"; fi
 done
-if ls /usr/lib/libsqlite3.so* >/dev/null 2>&1; then echo "  libsqlite3: present"; else echo "  libsqlite3: not found in /usr/lib"; fi
+sqlite_lib="no"
+for f in /lib/libsqlite3.so* /usr/lib/libsqlite3.so* /usr/lib64/libsqlite3.so*; do
+  [ -e "$f" ] && { sqlite_lib="$f"; break; }
+done
+echo "  libsqlite3: $sqlite_lib"
+
+echo "  candidate dynamic linkers:"
+for f in /lib/ld-musl-armhf.so.1 /lib/ld-musl-arm.so.1 /lib/ld-linux-armhf.so.3 /lib/ld-linux.so.3 /lib/ld-linux.so.2; do
+  [ -e "$f" ] && echo "    $f"
+done
 echo "  id: $(id 2>/dev/null)"
 
 if [ "$json" = "1" ]; then
   echo
-  printf '{"arch":"%s","kernel":"%s","dev_diag":%s,"dev_fb0":%s,"serial_devices":"%s","init":"%s"}\n' \
-    "$arch" "$(uname -r 2>/dev/null)" "$( [ "$diag" = 1 ] && echo true || echo false )" "$( [ "$fb" = 1 ] && echo true || echo false )" "$(echo "$serials" | sed 's/ *$//')" "$init"
+  printf '{"arch":"%s","kernel":"%s","dev_diag":%s,"diag_readable":%s,"diag_holder_state":"%s","dev_fb0":%s,"serial_devices":"%s","sqlite_library":"%s","init":"%s"}\n' \
+    "$arch" "$(uname -r 2>/dev/null)" \
+    "$( [ "$diag" = 1 ] && echo true || echo false )" \
+    "$( [ -r /dev/diag ] && echo true || echo false )" \
+    "$diag_holder_state" \
+    "$( [ "$fb" = 1 ] && echo true || echo false )" \
+    "$(echo "$serials" | sed 's/ *$//')" "$sqlite_lib" "$init"
 fi
 echo
 echo "probe complete (nothing was modified)"
