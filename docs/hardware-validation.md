@@ -140,3 +140,19 @@ Until then, use the precise labels:
 - **Field-validated** — the complete assembly passed a documented field trial.
 
 Never promote a feature to a higher status based only on a lower status.
+
+
+## 8. External references used for the current hardware assumptions
+
+These references inform the design but do not replace testing the exact hardware revision:
+
+- Orbic RC400L user guide / specifications (MDM9207, 512 MB RAM, 256 MB flash, USB-C charging/data): https://manualzz.com/doc/55313555/verizon-orbic-speed-mobile-hotspot-user-guide
+- EFF Rayhunter RC400L device notes (QCA6174 Wi-Fi radio and supported RC400L platform): https://efforg.github.io/rayhunter/orbic.html
+- EFF Rayhunter supported-device notes (Qualcomm `/dev/diag` interface): https://github.com/EFForg/rayhunter/blob/main/doc/supported-devices.md
+- Kismet Qualcomm DIAG source documentation (DIAG stream, data types, exclusive client behavior): https://kismetwireless.net/docs/readme/datasources/cell-diag/
+- Kismet USB modem interface map (RC400L USB ID `05c6:f622`, interface 2 DIAG, interface 3 AT when connected to an external host): https://kismetwireless.net/docs/readme/datasources/cell-usb/
+- Espressif ESP32-S3 datasheet (ESP32-S3FH4R2 has 4 MB in-package flash and 2 MB QSPI PSRAM): https://documentation.espressif.com/esp32_s3_datasheet_en.pdf
+- PlatformIO partition-table override documentation: https://docs.platformio.org/page/platforms/espressif32.html
+- Texas Instruments CC1101 datasheet (PARTNUM reset value 0x00, VERSION reset value 0x14, status register definitions): https://www.ti.com/lit/ds/symlink/cc1101.pdf
+
+The Kismet USB interface numbers describe the RC400L when it is enumerated by an external USB host. They are not names for device-local Linux nodes and must not be copied into the Orbic daemon configuration without inspecting the actual unit.
