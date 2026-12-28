@@ -101,6 +101,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Cross-build ARMv7 musl daemon with static SQLite
         run: bash scripts/orbic/ci-build-armv7-musl.sh
+      - name: Install QEMU user emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+      - name: Execute ARMv7 daemon and SQLite replay under QEMU
+        run: |
+          BIN=daemon/kresteld/target/armv7-unknown-linux-musleabihf/release/kresteld
+          TMP_DIR="$(mktemp -d)"
+          qemu-arm -cpu cortex-a7 "$BIN" --help
+          qemu-arm -cpu cortex-a7 "$BIN" replay --input daemon/kresteld/fixtures/replay-travel.ndjson --data-dir "$TMP_DIR/data"
+          test -s "$TMP_DIR/data/index/krestel.sqlite"
       - name: Upload ARMv7 musl candidate
         uses: actions/upload-artifact@v4
         with:
