@@ -88,6 +88,14 @@ fi
 SQLITE_LINK_KIND="${KRESTELD_SQLITE_LINK_KIND:-dylib}"
 SQLITE_LIB="${KRESTELD_SQLITE_LIB:-libsqlite3.so.0}"
 SQLITE_LIB_DIR="${KRESTELD_SQLITE_LIB_DIR:-}"
+if [ -n "$SQLITE_LIB_DIR" ]; then
+  if [ ! -d "$SQLITE_LIB_DIR" ]; then
+    echo "ERROR: KRESTELD_SQLITE_LIB_DIR does not exist: $SQLITE_LIB_DIR" >&2
+    exit 4
+  fi
+  SQLITE_LIB_DIR="$(cd "$SQLITE_LIB_DIR" && pwd)"
+  export KRESTELD_SQLITE_LIB_DIR="$SQLITE_LIB_DIR"
+fi
 case "$SQLITE_LINK_KIND" in
   static)
     [ "$SQLITE_LIB" = "libsqlite3.so.0" ] && SQLITE_LIB="sqlite3"
@@ -117,6 +125,8 @@ if [ ! -f "$SQLITE_PATH" ]; then
   exit 4
 fi
 
+export KRESTELD_SQLITE_LINK_KIND="$SQLITE_LINK_KIND"
+export KRESTELD_SQLITE_LIB="$SQLITE_LIB"
 echo "selected target: $target (linker $linker)"
 echo "SQLite link mode: $SQLITE_LINK_KIND ($SQLITE_PATH)"
 [ "$check_only" = "1" ] && exit 0
