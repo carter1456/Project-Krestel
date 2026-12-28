@@ -128,7 +128,22 @@ pub fn headline(family: Family, event_type: &str, confidence: Confidence, ev: &E
                 pretty_type(event_type)
             }
         }
-        Family::CellOther | Family::WifiOther | Family::Generic => {
+        Family::CellOther => {
+            if event_type.contains("identity_request") || event_type.contains("imsi") {
+                "Unusual cellular identity request".to_string()
+            } else if event_type.contains("cipher") {
+                "Cellular encryption change observed".to_string()
+            } else if event_type.contains("downgrade") {
+                "Cellular network downgrade observed".to_string()
+            } else if event_type.contains("redirect") {
+                "Cellular network redirect observed".to_string()
+            } else if blunt && ev.urgency >= Urgency::Orange {
+                format!("Likely unusual cellular activity: {}", pretty_type(event_type).to_lowercase())
+            } else {
+                pretty_type(event_type)
+            }
+        }
+        Family::WifiOther | Family::Generic => {
             if blunt && ev.urgency >= Urgency::Orange {
                 format!("Likely unusual activity: {}", pretty_type(event_type).to_lowercase())
             } else {
