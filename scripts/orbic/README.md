@@ -52,7 +52,7 @@ Do not assume that every RC400L firmware image uses the same libc. Select the Ru
 
 The daemon uses SQLite FFI via `#[link(name = "sqlite3")]`. The cross-link step therefore needs an ARMv7 SQLite development library compatible with the selected libc. The probe lists common on-device SQLite libraries and dynamic linkers. A host x86_64 SQLite library cannot satisfy the ARMv7 link.
 
-CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked musl runtime and SQLite 3.55.0 amalgamation, then uploads it as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link problems and avoids depending on the device's libc or SQLite shared-library version. It is a candidate for any compatible ARMv7 hard-float Linux userspace, not proof of RC400L execution.
+CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked musl runtime and SQLite 3.55.0 amalgamation, then executes the daemon's replay path under QEMU on a Cortex-A7 CPU model and verifies that SQLite creates its database. The binary is uploaded as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link and basic runtime/storage problems without depending on the device's libc or SQLite shared-library version. It is still not proof of RC400L execution, USB access, or hardware compatibility.
 
 After building, retain the target triple, linker version, `file` / `readelf` output, and binary hash. A successful cross-build still does not prove the binary executes on the Orbic.
 
