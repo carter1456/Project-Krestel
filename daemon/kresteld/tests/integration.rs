@@ -193,8 +193,8 @@ fn correlation_window_requires_same_radio_and_session() {
     assert_eq!(c.incidents().len(), 4, "time proximity across radios or sessions is not causal evidence");
     assert_eq!(c.incidents()[0].members, vec![1]);
     assert_eq!(c.incidents()[1].members, vec![2]);
-    assert_eq!(c.incidents()[2].members, vec![4]);
-    assert_eq!(c.incidents()[3].members, vec![3]);
+    assert_eq!(c.incidents()[2].members, vec![3]);
+    assert_eq!(c.incidents()[3].members, vec![4]);
     assert!(c.incidents().iter().all(|incident| incident.radios.len() == 1));
 
     // Same-radio observations in the same session and time window still group.
