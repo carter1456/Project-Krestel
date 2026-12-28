@@ -931,12 +931,11 @@ fn sensor_name(radio: &str) -> &'static str {
 
 /// Session payload shaped for the web dashboard (web/app.js), built from SQLite.
 pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
-    let base = session_payload(db);
-    let events_all = raw_events_with_ids(db);
+    let events_all = raw_events_with_ids(db, DASHBOARD_EVENT_LIMIT);
     let event_ids: Vec<i64> = events_all.iter().map(|(id, _, _)| *id).collect();
     let events: Vec<Json> = events_all.iter().map(|(_, _, e)| e.clone()).collect();
     let sessions = db
-        .query("SELECT session_id, first_wall FROM sessions ORDER BY rowid", &[])
+        .query("SELECT session_id, first_wall, last_wall, events FROM sessions ORDER BY rowid", &[])
         .unwrap_or_default();
     let sid = sessions
         .iter()
@@ -945,12 +944,14 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         .or_else(|| sessions.first().and_then(|r| r.first()).and_then(|v| v.as_str()))
         .unwrap_or("no-session")
         .to_string();
-    let started_wall = events
+    let started_wall = sessions
         .iter()
-        .find_map(|e| e.get("wall_time").and_then(|w| w.as_str()).map(|s| s.to_string()))
-        .or_else(|| sessions.iter().find_map(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string())));
-    let min_host = events_all.iter().map(|e| e.1).min().unwrap_or(0);
-    let max_host = events_all.iter().map(|e| e.1).max().unwrap_or(0);
+        .find_map(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string()));
+    // Full-session duration and total count are cheap indexed aggregates; the
+    // dashboard itself only materializes the most recent bounded event window.
+    let min_host = db.query_i64("SELECT COALESCE(MIN(host_ms), 0) FROM observations", &[]).unwrap_or(0);
+    let max_host = db.query_i64("SELECT COALESCE(MAX(host_ms), 0) FROM observations", &[]).unwrap_or(0);
+    let total_observations = db.query_i64("SELECT COUNT(*) FROM observations", &[]).unwrap_or(0);
 
     let sensor_rows = db
         .query("SELECT sensor_id, radio, last_seen_host_ms, last_heartbeat_host_ms, events, lock_state FROM sensors ORDER BY sensor_id", &[])
@@ -986,12 +987,23 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ]));
     }
 
-    let baseline = base.get("baseline_history").cloned().unwrap_or(Json::Arr(vec![]));
+    let mut baseline_rows = db
+        .query(
+            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_BASELINE_LIMIT)],
+        )
+        .unwrap_or_default();
+    baseline_rows.reverse();
+    let baseline = rows_to_json(
+        baseline_rows,
+        &["at_wall", "target", "action", "original_urgency", "original_confidence", "original_event_type", "original_headline", "note"],
+    );
     let health = health_payload(db, data_dir);
     let storage = health.get("storage").cloned().unwrap_or(Json::Null);
     let idx_bytes = storage.get("incident_index_used_bytes").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let cap_bytes = storage.get("capture_ring_used_bytes").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let input_state = meta_value(db, "live_input_state").unwrap_or_else(|| "not_live".into());
+    let loaded_observations = events.len() as i64;
 
     let mut d: Vec<(String, Json)> = vec![
         ("is_example_data".into(), Json::Bool(false)),
@@ -1009,6 +1021,12 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ),
         ("host_clock_offsets_ms".into(), Json::obj(vec![])),
         ("events".into(), Json::Arr(events)),
+        ("history_window".into(), Json::obj(vec![
+            ("total_observations", Json::int(total_observations)),
+            ("loaded_observations", Json::int(loaded_observations)),
+            ("limit", Json::int(DASHBOARD_EVENT_LIMIT)),
+            ("truncated", Json::Bool(total_observations > loaded_observations)),
+        ])),
         ("incidents".into(), Json::Arr(incidents_json_for(db, Some(&event_ids)))),
         ("bookmarks".into(), Json::Arr(vec![])),
         ("coverage".into(), coverage_payload(db)),
@@ -1032,7 +1050,7 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ),
         ("baseline_history".into(), baseline),
     ];
-    let rows = base.get("sessions").cloned().unwrap_or(Json::Arr(vec![]));
+    let rows = rows_to_json(sessions.clone(), &["session_id", "first_wall", "last_wall", "events"]);
     let inner = Json::Obj(d.clone());
     d.push(("source".into(), Json::str("kresteld")));
     d.push(("live".into(), Json::Bool(true)));
