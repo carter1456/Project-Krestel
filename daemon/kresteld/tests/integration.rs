@@ -562,6 +562,16 @@ fn http_server_bounds_concurrent_connections() {
         .spawn()
         .unwrap();
 
+    let mut ready = false;
+    for _ in 0..50 {
+        if TcpStream::connect(addr).is_ok() {
+            ready = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ready, "HTTP server did not start listening");
+
     let mut streams = Vec::new();
     for _ in 0..8 {
         let mut s = TcpStream::connect(addr).unwrap();
