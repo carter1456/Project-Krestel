@@ -18,6 +18,16 @@ use std::time::Duration;
 
 pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';";
 
+// Bound the number of request handlers and the initial dashboard payload. SSE
+// streams occupy a worker while connected, so an unbounded thread-per-client
+// server would let local clients exhaust the hotspot's small memory budget.
+const MAX_HTTP_WORKERS: usize = 8;
+const HTTP_QUEUE_CAPACITY: usize = 8;
+const DASHBOARD_EVENT_LIMIT: i64 = 1000;
+const DASHBOARD_INCIDENT_LIMIT: i64 = 500;
+const DASHBOARD_ALERT_LIMIT: i64 = 250;
+const DASHBOARD_BASELINE_LIMIT: i64 = 250;
+
 pub struct Response {
     pub status: u16,
     pub reason: &'static str,
@@ -536,16 +546,43 @@ pub fn serve_with(data_dir: &Path, bind: &str, opts: ServeOptions) -> std::io::R
         Some(w) => eprintln!("kresteld read-only API + dashboard listening on http://{} (web dir {})", bind, w.display()),
         None => eprintln!("kresteld read-only API listening on http://{}", bind),
     }
-    let data_dir = data_dir.to_path_buf();
+    let data_dir = std::sync::Arc::new(data_dir.to_path_buf());
     let opts = std::sync::Arc::new(opts);
     let db_path = std::sync::Arc::new(db_path);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<TcpStream>(HTTP_QUEUE_CAPACITY);
+    let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+
+    // Fixed workers prevent one thread per connection. The bounded queue
+    // applies backpressure; excess clients receive 503 instead of consuming
+    // unbounded RAM/threads. A worker releases the receiver lock before
+    // handling a connection, so multiple workers can serve concurrently.
+    for _ in 0..MAX_HTTP_WORKERS {
+        let d = data_dir.clone();
+        let o = opts.clone();
+        let p = db_path.clone();
+        let worker_rx = rx.clone();
+        std::thread::spawn(move || loop {
+            let next = {
+                let guard = worker_rx.lock().unwrap_or_else(|e| e.into_inner());
+                guard.recv()
+            };
+            let Ok(stream) = next else { break; };
+            handle(&p, &d, &o, stream);
+        });
+    }
+
     for conn in listener.incoming() {
         match conn {
-            Ok(s) => {
-                let d = data_dir.clone();
-                let o = opts.clone();
-                let p = db_path.clone();
-                std::thread::spawn(move || handle(&p, &d, &o, s));
+            Ok(mut stream) => {
+                if let Err(err) = tx.try_send(stream) {
+                    stream = match err {
+                        std::sync::mpsc::TrySendError::Full(s)
+                        | std::sync::mpsc::TrySendError::Disconnected(s) => s,
+                    };
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let busy = Response::error(503, "Service Unavailable", "server busy; retry shortly");
+                    let _ = stream.write_all(&busy.to_bytes());
+                }
             }
             Err(_) => continue,
         }
