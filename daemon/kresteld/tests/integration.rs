@@ -469,6 +469,11 @@ fn http_read_only_csp_and_export_headers() {
 fn dashboard_history_is_bounded_and_older_observations_are_pageable() {
     let dir = tmpdir("dashboard-window");
     let store = Store::open(&dir).unwrap();
+    let indexes = store.db.query(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_obs_host_id', 'idx_incident_start_id') ORDER BY name",
+        &[],
+    ).unwrap();
+    assert_eq!(indexes.len(), 2, "bounded history queries need supporting indexes");
     store.db.execute(
         "INSERT INTO sessions(session_id, first_wall, last_wall, events) VALUES (?1, ?2, ?3, ?4)",
         &[
