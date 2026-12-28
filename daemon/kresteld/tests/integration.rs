@@ -4,11 +4,12 @@ use kresteld::acquisition::{parse_event_line, Acquisition, Acquired, Confidence,
 use kresteld::alerts::{base_pattern, AlertConfig, AlertEngine, AlertInput, Profile, StepKind};
 use kresteld::classification::headline;
 use kresteld::detection::{detect, family_for, Family, LockReport, lock_report};
-use kresteld::http_api::{route, CSP};
+use kresteld::http_api::{dashboard_session, route, CSP};
 use kresteld::incidents::{Correlator, Member};
 use kresteld::json::Json;
 use kresteld::pipeline::{Pipeline, PipelineConfig};
 use kresteld::storage::{is_capture_name, rotate_captures, Store};
+use kresteld::sqlite::Value;
 use std::fs;
 use std::io::{BufReader, Cursor, Read, Write};
 use std::net::TcpStream;
@@ -462,6 +463,112 @@ fn http_read_only_csp_and_export_headers() {
     assert!(export.contains("Content-Disposition: attachment;"));
     assert!(export.contains("X-Content-Type-Options: nosniff"));
     assert!(export.contains(CSP));
+}
+
+#[test]
+fn dashboard_history_is_bounded_and_older_observations_are_pageable() {
+    let dir = tmpdir("dashboard-window");
+    let store = Store::open(&dir).unwrap();
+    store.db.execute(
+        "INSERT INTO sessions(session_id, first_wall, last_wall, events) VALUES (?1, ?2, ?3, ?4)",
+        &[
+            Value::Text("s".into()),
+            Value::Text("2026-12-28T00:00:00Z".into()),
+            Value::Text("2026-12-28T00:16:45Z".into()),
+            Value::Int(1005),
+        ],
+    ).unwrap();
+
+    for i in 1..=1005i64 {
+        let raw = format!(
+            r#"{{"schema_version":"1.0","sensor_id":"esp32-ble0","session_id":"s","monotonic_ms":{},"wall_time":"2026-12-28T00:00:00Z","event_kind":"observation","radio_context":{{"radio":"ble"}},"measurements":{{}},"classification":{{"event_type":"ble_unknown_device","urgency":"yellow","observed_vs_inferred":"observed","reasons":[]}},"confidence":"low"}}"#,
+            i
+        );
+        store.db.execute(
+            "INSERT INTO observations(session_id, sensor_id, monotonic_ms, host_ms, wall_time, event_kind, radio, event_type, urgency, confidence, observed_vs_inferred, headline, family, alertable, reasons_json, notes_json, raw_json, ingest_seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            &[
+                Value::Text("s".into()),
+                Value::Text("esp32-ble0".into()),
+                Value::Int(i),
+                Value::Int(i),
+                Value::Text("2026-12-28T00:00:00Z".into()),
+                Value::Text("observation".into()),
+                Value::Text("ble".into()),
+                Value::Text("ble_unknown_device".into()),
+                Value::Text("yellow".into()),
+                Value::Text("low".into()),
+                Value::Text("observed".into()),
+                Value::Text("Unfamiliar Bluetooth device".into()),
+                Value::Text("ble_unknown".into()),
+                Value::Int(1),
+                Value::Text("[]".into()),
+                Value::Text("[]".into()),
+                Value::Text(raw),
+                Value::Int(i),
+            ],
+        ).unwrap();
+    }
+
+    let payload = dashboard_session(&store.db, &dir);
+    assert_eq!(payload.get("events").and_then(|v| v.as_array()).unwrap().len(), 1000);
+    let window = payload.get("history_window").unwrap();
+    assert_eq!(window.get("total_observations").and_then(|v| v.as_i64()), Some(1005));
+    assert_eq!(window.get("loaded_observations").and_then(|v| v.as_i64()), Some(1000));
+    assert_eq!(window.get("truncated").and_then(|v| v.as_bool()), Some(true));
+
+    let page = route(&store.db, &dir, "GET", "/api/v1/observations?before=6&limit=3");
+    assert_eq!(page.status, 200);
+    let body = Json::parse(&page.body).unwrap();
+    let ids: Vec<i64> = body.get("observations").and_then(|v| v.as_array()).unwrap()
+        .iter().map(|v| v.get("id").and_then(|id| id.as_i64()).unwrap()).collect();
+    assert_eq!(ids, vec![3, 4, 5]);
+    assert_eq!(body.get("has_more").and_then(|v| v.as_bool()), Some(true));
+
+    let last_page = route(&store.db, &dir, "GET", "/api/v1/observations?before=3&limit=3");
+    let body = Json::parse(&last_page.body).unwrap();
+    let ids: Vec<i64> = body.get("observations").and_then(|v| v.as_array()).unwrap()
+        .iter().map(|v| v.get("id").and_then(|id| id.as_i64()).unwrap()).collect();
+    assert_eq!(ids, vec![1, 2]);
+    assert_eq!(body.get("has_more").and_then(|v| v.as_bool()), Some(false));
+}
+
+#[test]
+fn http_server_bounds_concurrent_connections() {
+    let dir = tmpdir("http-cap");
+    let _store = Store::open(&dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+
+    let bin = env!("CARGO_BIN_EXE_kresteld");
+    let mut child = Command::new(bin)
+        .args(["serve", "--data-dir", dir.to_str().unwrap(), "--bind", &addr.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let mut streams = Vec::new();
+    for _ in 0..8 {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").unwrap();
+        let mut hello = [0u8; 256];
+        let n = s.read(&mut hello).unwrap();
+        assert!(String::from_utf8_lossy(&hello[..n]).contains("event: hello"));
+        streams.push(s);
+    }
+    for _ in 0..8 {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").unwrap();
+        streams.push(s);
+    }
+
+    let overloaded = http_exchange(&addr.to_string(), "GET /api/v1/health HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(overloaded.starts_with("HTTP/1.1 503"), "{}", overloaded);
 }
 
 #[test]
