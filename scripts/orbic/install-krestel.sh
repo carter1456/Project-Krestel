@@ -69,7 +69,39 @@ mkdir -p "$DATA_DIR" /var/log/krestel /etc/init.d
 
 # The daemon accepts commands, not a --config file. Its SQLite database is
 # created at DATA_DIR/index/krestel.sqlite by Store::open().
-cat > /etc/init.d/kresteld <<INITEOF
+INIT_KIND="sysv"
+if [ -f /etc/rc.common ] && { [ -x /sbin/procd ] || [ -x /sbin/ubusd ] || command -v ubus >/dev/null 2>&1; }; then
+  INIT_KIND="procd"
+fi
+
+if [ "$INIT_KIND" = "procd" ]; then
+  cat > /etc/init.d/kresteld <<PROCD_EOF
+#!/bin/sh /etc/rc.common
+START=99
+STOP=10
+USE_PROCD=1
+
+DAEMON="$BINARY"
+DATA_DIR="$DATA_DIR"
+SERIAL_DEVICE="$SERIAL_DEVICE"
+WEB_DIR="$WEB_DIR"
+BIND_ADDR="$BIND_ADDR"
+
+start_service() {
+  procd_open_instance
+  procd_set_param command "$DAEMON" live --input-serial "$SERIAL_DEVICE" --data-dir "$DATA_DIR" --bind "$BIND_ADDR" --web-dir "$WEB_DIR"
+  procd_set_param respawn 3600 5 5
+  procd_set_param stdout 1
+  procd_set_param stderr 1
+  procd_close_instance
+}
+PROCD_EOF
+else
+  if ! command -v start-stop-daemon >/dev/null 2>&1; then
+    echo "ERROR: start-stop-daemon is required by the SysV init script" >&2
+    exit 1
+  fi
+  cat > /etc/init.d/kresteld <<INITEOF
 #!/bin/sh
 ### BEGIN INIT INFO
 # Provides:          kresteld
@@ -117,6 +149,7 @@ case "\$1" in
     ;;
 esac
 INITEOF
+fi
 
 chmod +x /etc/init.d/kresteld
 
