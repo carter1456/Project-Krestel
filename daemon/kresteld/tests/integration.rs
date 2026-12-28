@@ -184,22 +184,31 @@ fn member(id: i64, t: u64, radio: &str, urg: Urgency, conf: Confidence, family: 
 }
 
 #[test]
-fn correlation_window_groups_across_radios_and_keeps_scores() {
+fn correlation_window_requires_same_radio_and_session() {
     let mut c = Correlator::new(15_000);
     c.add("s", member(1, 100_000, "cellular", Urgency::Orange, Confidence::Low, Family::Stingray, "cell_identity_request_imsi", "Odd cell tower ID request"));
     c.add("s", member(2, 110_000, "wifi", Urgency::Orange, Confidence::Medium, Family::WifiCopycat, "wifi_duplicate_ssid", "Odd Wi-Fi network with a matching name"));
     c.add("s", member(3, 200_000, "ble", Urgency::Yellow, Confidence::Low, Family::BleUnknown, "ble_unknown_device", "Unfamiliar Bluetooth device"));
     c.add("other", member(4, 101_000, "cellular", Urgency::Red, Confidence::High, Family::Stingray, "cell_imsi_catcher_correlated", "Likely Stingray detected"));
-    assert_eq!(c.incidents().len(), 3);
-    let first = &c.incidents()[0];
-    assert_eq!(first.members, vec![1, 2]);
-    assert_eq!(first.radios.len(), 2);
-    assert_eq!(first.urgency, Urgency::Orange);
-    assert_eq!(first.confidence, Confidence::Medium);
-    assert_eq!(first.event_type, "wifi_duplicate_ssid");
+    assert_eq!(c.incidents().len(), 4, "time proximity across radios or sessions is not causal evidence");
+    assert_eq!(c.incidents()[0].members, vec![1]);
+    assert_eq!(c.incidents()[1].members, vec![2]);
+    assert_eq!(c.incidents()[2].members, vec![4]);
+    assert_eq!(c.incidents()[3].members, vec![3]);
+    assert!(c.incidents().iter().all(|incident| incident.radios.len() == 1));
+
+    // Same-radio observations in the same session and time window still group.
+    let mut c = Correlator::new(15_000);
+    c.add("s", member(5, 100_000, "wifi", Urgency::Orange, Confidence::Low, Family::WifiCopycat, "wifi_duplicate_ssid", "Odd Wi-Fi network"));
+    c.add("s", member(6, 110_000, "wifi", Urgency::Yellow, Confidence::Medium, Family::WifiOther, "wifi_unusual_beacon", "Unusual Wi-Fi beacon"));
+    assert_eq!(c.incidents().len(), 1);
+    let grouped = &c.incidents()[0];
+    assert_eq!(grouped.members, vec![5, 6]);
+    assert_eq!(grouped.urgency, Urgency::Orange);
+    assert_eq!(grouped.confidence, Confidence::Medium);
 
     let mut c = Correlator::new(5_000);
-    c.add("s", member(1, 0, "cellular", Urgency::Yellow, Confidence::Low, Family::Stingray, "a", "A"));
+    c.add("s", member(1, 0, "wifi", Urgency::Yellow, Confidence::Low, Family::WifiOther, "a", "A"));
     c.add("s", member(2, 6_000, "wifi", Urgency::Yellow, Confidence::Low, Family::WifiOther, "b", "B"));
     assert_eq!(c.incidents().len(), 2, "outside the window stays separate");
 }
