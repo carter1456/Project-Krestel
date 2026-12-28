@@ -83,6 +83,7 @@ cat > /etc/init.d/kresteld <<INITEOF
 DAEMON="$BINARY"
 DATA_DIR="$DATA_DIR"
 SERIAL_DEVICE="$SERIAL_DEVICE"
+WEB_DIR="$WEB_DIR"
 BIND_ADDR="$BIND_ADDR"
 PIDFILE=/var/run/kresteld.pid
 LOGFILE=/var/log/krestel/kresteld.log
@@ -91,7 +92,7 @@ case "\$1" in
   start)
     echo "Starting kresteld in read-only serial mode..."
     start-stop-daemon --start --background --make-pidfile --pidfile "\$PIDFILE" \\
-      --exec "\$DAEMON" -- live --input-serial "\$SERIAL_DEVICE" --data-dir "\$DATA_DIR" --bind "\$BIND_ADDR" >> "\$LOGFILE" 2>&1
+      --exec "\$DAEMON" -- live --input-serial "\$SERIAL_DEVICE" --data-dir "\$DATA_DIR" --bind "\$BIND_ADDR" --web-dir "\$WEB_DIR" >> "\$LOGFILE" 2>&1
     ;;
   stop)
     echo "Stopping kresteld..."
