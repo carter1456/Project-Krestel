@@ -116,6 +116,9 @@ jobs:
           printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'events_ok: 9'
           printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'parse_errors: 4'
           printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'observations_stored: 9'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'quarantine: 4'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'sqlite_journal_mode: wal'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'sqlite_foreign_keys: on'
           test -s "$TMP_DIR/data/index/krestel.sqlite"
       - name: Upload ARMv7 musl candidate
         uses: actions/upload-artifact@v4
