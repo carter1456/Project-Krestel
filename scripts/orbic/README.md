@@ -50,7 +50,16 @@ Do not assume that every RC400L firmware image uses the same libc. Select the Ru
 - For a self-contained build, use `armv7-unknown-linux-musleabihf` with a matching ARMv7 musl cross-linker. The resulting statically linked musl binary does not require musl to be installed on the device; it still requires a compatible ARMv7 hard-float CPU ABI and Linux kernel.
 - For a dynamically linked build, match the exact device libc: musl uses `armv7-unknown-linux-musleabihf`; glibc uses `armv7-unknown-linux-gnueabihf`. Never pair a musl Rust target with a glibc linker.
 
-The daemon uses SQLite FFI via `#[link(name = "sqlite3")]`. The cross-link step therefore needs an ARMv7 SQLite development library compatible with the selected libc. The probe lists common on-device SQLite libraries and dynamic linkers. A host x86_64 SQLite library cannot satisfy the ARMv7 link.
+The daemon uses SQLite FFI. Dynamic builds need a matching ARMv7 SQLite library. For a prebuilt static archive, use the explicit link settings:
+
+```sh
+KRESTELD_SQLITE_LINK_KIND=static \
+KRESTELD_SQLITE_LIB=sqlite3 \
+KRESTELD_SQLITE_LIB_DIR=/path/to/armv7/lib \
+scripts/orbic/build-armv7.sh
+```
+
+The build helper checks that the selected archive or shared library exists and passes the chosen linker and SQLite settings to Cargo. The probe lists common on-device SQLite libraries and dynamic linkers. A host x86_64 SQLite library cannot satisfy the ARMv7 link.
 
 CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked musl runtime and SQLite 3.55.0 amalgamation, then executes the daemon's replay path under QEMU on a Cortex-A7 CPU model and verifies that SQLite creates its database. The binary is uploaded as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link and basic runtime/storage problems without depending on the device's libc or SQLite shared-library version. It is still not proof of RC400L execution, USB access, or hardware compatibility.
 
