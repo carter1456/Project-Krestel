@@ -18,6 +18,10 @@ From a computer with the rooted RC400L connected:
 adb devices
 adb push scripts/orbic/probe-rc400l.sh /tmp/
 adb shell sh /tmp/probe-rc400l.sh --json
+
+# After copying a candidate binary, inspect its ELF ABI without executing it:
+adb push kresteld /data/local/tmp/kresteld
+adb shell sh /tmp/probe-rc400l.sh --json --binary /data/local/tmp/kresteld
 ```
 
 Or over SSH:
