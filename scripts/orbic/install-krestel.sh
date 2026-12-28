@@ -51,7 +51,7 @@ case "$BIND_HOST" in
   127.0.0.1|localhost) ;;
   *)
     echo "ERROR: remote binding is disabled until API authentication is implemented" >&2
-    echo "Use 127.0.0.1 and access the dashboard through an authenticated tunnel/ADB forward." >&2
+    echo "Use 127.0.0.1 and access the dashboard through ADB port forwarding from an authorized host." >&2
     exit 2
     ;;
 esac
