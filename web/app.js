@@ -693,6 +693,9 @@
       h("h1", { class: "section-title", id: "coverage-title", text: "Sensor coverage" }),
       h("span", { class: "section-sub", text: "What was actually listened to, and what was missed" })
     ]));
+    if (cov.window_limited) {
+      root.appendChild(h("p", { class: "small muted", text: "Coverage calculations use the most recent " + (cov.window_observations || 0).toLocaleString() + " observations, not the entire stored history." }));
+    }
 
     var covCols = h("div", { class: "two-col" });
     root.appendChild(covCols);
