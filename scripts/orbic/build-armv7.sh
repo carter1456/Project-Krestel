@@ -126,6 +126,15 @@ fi
 
 export KRESTELD_SQLITE_LINK_KIND="$SQLITE_LINK_KIND"
 export KRESTELD_SQLITE_LIB="$SQLITE_LIB"
+case "$target" in
+  armv7-unknown-linux-musleabihf)
+    export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER="$linker"
+    ;;
+  armv7-unknown-linux-gnueabihf)
+    export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER="$linker"
+    ;;
+esac
+
 echo "selected target: $target (linker $linker)"
 echo "SQLite link mode: $SQLITE_LINK_KIND ($SQLITE_PATH)"
 [ "$check_only" = "1" ] && exit 0
