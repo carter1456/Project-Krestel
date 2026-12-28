@@ -79,7 +79,40 @@ EOF
   exit 3
 fi
 
+SQLITE_LINK_KIND="${KRESTELD_SQLITE_LINK_KIND:-dylib}"
+SQLITE_LIB="${KRESTELD_SQLITE_LIB:-libsqlite3.so.0}"
+SQLITE_LIB_DIR="${KRESTELD_SQLITE_LIB_DIR:-}"
+case "$SQLITE_LINK_KIND" in
+  static)
+    [ "$SQLITE_LIB" = "libsqlite3.so.0" ] && SQLITE_LIB="sqlite3"
+    SQLITE_FILE="lib${SQLITE_LIB}.a"
+    ;;
+  dylib)
+    if [ "$SQLITE_LIB" = "sqlite3" ]; then
+      SQLITE_FILE="libsqlite3.so"
+    else
+      SQLITE_FILE="$SQLITE_LIB"
+    fi
+    ;;
+  *)
+    echo "ERROR: KRESTELD_SQLITE_LINK_KIND must be dylib or static." >&2
+    exit 4
+    ;;
+esac
+
+if [ -n "$SQLITE_LIB_DIR" ]; then
+  SQLITE_PATH="$SQLITE_LIB_DIR/$SQLITE_FILE"
+else
+  SQLITE_PATH="$("$linker" -print-file-name="$SQLITE_FILE")"
+fi
+if [ ! -f "$SQLITE_PATH" ]; then
+  echo "ERROR: matching ARMv7 SQLite library not found: $SQLITE_FILE" >&2
+  echo "Set KRESTELD_SQLITE_LIB_DIR to the target library directory or install it in the cross sysroot." >&2
+  exit 4
+fi
+
 echo "selected target: $target (linker $linker)"
+echo "SQLite link mode: $SQLITE_LINK_KIND ($SQLITE_PATH)"
 [ "$check_only" = "1" ] && exit 0
 cd "$crate" || exit 1
 var="CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER"
