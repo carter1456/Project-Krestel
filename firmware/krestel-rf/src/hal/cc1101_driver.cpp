@@ -145,8 +145,11 @@ bool Cc1101Rx::begin() {
   g_gdo0_pin = pins_.gdo0;
   pinMode(pins_.gdo0, INPUT);
 
-  tune(Band315);
-  return present_;
+  if (!tune(Band315)) {
+    present_ = false;
+    return false;
+  }
+  return true;
 }
 
 bool Cc1101Rx::tune(uint8_t band) {
