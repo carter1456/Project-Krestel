@@ -35,7 +35,7 @@ docker run --rm \
     SQLITE_SRC=/tmp/krestel-sqlite/sqlite-amalgamation-3550000/sqlite3.c
     test -f "$SQLITE_SRC"
     mkdir -p /home/rust/src/.armv7-sqlite
-    "$TARGET_CC" -O2 -fPIC \
+    "$TARGET_CC" -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard -O2 -fPIC \
       -DSQLITE_THREADSAFE=1 \
       -DSQLITE_OMIT_LOAD_EXTENSION \
       -DSQLITE_DEFAULT_MEMSTATUS=0 \
