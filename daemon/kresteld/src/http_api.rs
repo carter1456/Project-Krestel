@@ -1019,7 +1019,7 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
                 &[Value::Text(sid_s.clone())],
             )
             .unwrap_or(0);
-        let state = if lock == "unlocked" { "degraded" } else { "ok" };
+        let state = if lock == "unlocked" || lock == "incomplete" { "degraded" } else { "ok" };
         sensors.push(Json::obj(vec![
             ("sensor_id", Json::str(sid_s.clone())),
             ("radio", Json::str(radio.clone())),
