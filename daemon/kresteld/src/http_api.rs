@@ -331,9 +331,13 @@ pub fn route_with(db: &Db, data_dir: &Path, method: &str, path: &str, opts: &Ser
         "/api/v1/alerts" => Response::json(200, "OK", alerts_payload(db)),
         "/api/v1/incidents" => Response::json(200, "OK", incidents_payload(db)),
         "/api/v1/observations" => {
-            let since = query_param(query_path, "since").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
             let limit = query_param(query_path, "limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(1000).clamp(1, 10000);
-            Response::json(200, "OK", observations_payload(db, since, limit))
+            if let Some(before) = query_param(query_path, "before").and_then(|s| s.parse::<i64>().ok()) {
+                Response::json(200, "OK", observations_before_payload(db, before, limit))
+            } else {
+                let since = query_param(query_path, "since").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+                Response::json(200, "OK", observations_payload(db, since, limit))
+            }
         }
         "/api/v1/coverage" => Response::json(200, "OK", coverage_payload(db)),
         "/api/v1/locks" => Response::json(200, "OK", locks_payload(db)),
@@ -750,6 +754,49 @@ fn ev_str<'a>(e: &'a Json, path: &[&str]) -> Option<&'a str> {
         cur = cur.get(p)?;
     }
     cur.as_str()
+}
+
+/// Return an older page of observations for historical review. Rows are
+/// fetched newest-first from the cursor, then returned in chronological order.
+pub fn observations_before_payload(db: &Db, before: i64, limit: i64) -> Json {
+    let limit = limit.clamp(1, 10000);
+    let mut rows = db
+        .query(
+            "SELECT id, ingest_seq, host_ms, sensor_id, event_kind, radio, event_type, urgency, confidence, headline, raw_json FROM observations WHERE id < ?1 ORDER BY id DESC LIMIT ?2",
+            &[Value::Int(before), Value::Int(limit)],
+        )
+        .unwrap_or_default();
+    rows.reverse();
+    let mut out = Vec::new();
+    let mut cursor = before;
+    for r in rows {
+        let id = r[0].as_i64().unwrap_or(0);
+        cursor = cursor.min(id);
+        out.push(Json::obj(vec![
+            ("id", Json::int(id)),
+            ("ingest_seq", text_val(&r[1])),
+            ("host_ms", text_val(&r[2])),
+            ("sensor_id", text_val(&r[3])),
+            ("event_kind", text_val(&r[4])),
+            ("radio", text_val(&r[5])),
+            ("event_type", text_val(&r[6])),
+            ("urgency", text_val(&r[7])),
+            ("confidence", text_val(&r[8])),
+            ("headline", text_val(&r[9])),
+            ("event", r[10].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Null)),
+        ]));
+    }
+    let has_more = if out.is_empty() {
+        false
+    } else {
+        db.query_i64("SELECT EXISTS(SELECT 1 FROM observations WHERE id < ?1)", &[Value::Int(cursor)]).unwrap_or(0) == 1
+    };
+    Json::obj(vec![
+        ("before", Json::int(before)),
+        ("cursor", Json::int(cursor)),
+        ("has_more", Json::Bool(has_more)),
+        ("observations", Json::Arr(out)),
+    ])
 }
 
 /// Coverage summary built only from stored coverage/gap records.
