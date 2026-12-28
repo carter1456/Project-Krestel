@@ -1,17 +1,17 @@
 # Project Krestel
 
-Project Krestel turns a rooted **Verizon Orbic Speed (RC400L)** mobile hotspot into a pocket-sized, **receive-only** wireless sensor by adding extra radio hardware inside a custom 3D-printed extended backplate. It listens to nearby cell, Wi-Fi, Sub-GHz, and Bluetooth activity, flags anything unusual, and lets you inspect it afterward in a local web dashboard.
+Project Krestel is a proposed pocket-sized, **receive-only** wireless monitoring platform built around a rooted **Verizon Orbic Speed (RC400L)** mobile hotspot, with add-on radio hardware in a custom 3D-printed backplate. The target is cellular, Wi-Fi, Sub-GHz, and Bluetooth observation with a local investigation dashboard. The architecture is still being validated; the hardware assembly is not yet deployable.
 
 > **Status: early development.** Most of this repo is design work, simulations, and bench drafts. Nothing here has been tested on a real RC400L yet.
 
 ## The hardware mod
 
-Everything runs inside the modded Verizon Orbic Speed hotspot, with extra radios wired through a small internal USB hub behind the USB-C port:
+Proposed hardware layout (not yet physically validated). The RC400L is a Qualcomm MDM9207 / ARMv7 Linux platform. EFF Rayhunter documents native Qualcomm diagnostic access through `/dev/diag`; Krestel still needs its own tested DIAG parser. The internal USB-hub topology below is conditional on proving that the exact RC400L board can act as a USB host and source VBUS. Do not solder the permanent hub until that architecture gate passes:
 
 - **Host & cellular (built-in):** Rooted **Verizon Orbic Speed RC400L** (Qualcomm MDM9207, ARMv7 Linux `3.18.x`) keeps cellular monitoring on its internal modem (`/dev/diag`), runs the `kresteld` service, drives the 1.4" screen, and hosts the local dashboard.
 - **Internal USB hub:** Compact `SL2.1A` or `FE1.1s` USB 2.0 hub splits the single internal USB bus to feed the add-on radios.
 - **Dedicated Wi-Fi monitor (add-on):** Bare-PCB MediaTek `MT7601U` / `RT5370` (2.4 GHz) or `MT7612U` / `MT7610U` (2.4 + 5 GHz) for passive monitor capture separate from the hotspot's own Wi-Fi chip. *(Verify kernel `3.18.x` driver support first.)*
-- **Bluetooth + Sub-GHz co-processor (add-on):** **ESP32-S3 SuperMini** (passive BLE scanning) paired with a **TI CC1101** module (receive-only Sub-GHz) over USB serial (`/dev/ttyACM0`).
+- **Bluetooth + Sub-GHz co-processor (add-on):** **ESP32-S3 SuperMini** (passive BLE scanning) paired with a **TI CC1101** module (receive-only Sub-GHz). USB CDC (`/dev/ttyACM*`) is the proposed transport only if RC400L USB-host support is proven; otherwise a different validated transport is required.
 - **Power & case:** Regulated 5V boost rail with backfeed protection, 3000 mAh battery pack, and a draft extended backplate in [`hardware/enclosure/`](hardware/enclosure/).
 
 ![Project Krestel wiring diagram](hardware/wiring-diagram.svg)
@@ -38,7 +38,7 @@ scripts/krestel-ctl.sh locks
 scripts/krestel-ctl.sh export inc-1 out.json
 ```
 
-The bench loop uses **simulated** sensor data. It has not run on a real RC400L or real radios. For the hotspot, see [`scripts/orbic/README.md`](scripts/orbic/README.md).
+The bench loop uses **simulated** sensor data. It has not run on a real RC400L or real radios. The internal USB-host topology is an architecture gate, not a completed wiring instruction. For the read-only hardware probe and current bring-up status, see [`scripts/orbic/README.md`](scripts/orbic/README.md) and [`docs/hardware-validation.md`](docs/hardware-validation.md).
 
 ## What's in here
 
