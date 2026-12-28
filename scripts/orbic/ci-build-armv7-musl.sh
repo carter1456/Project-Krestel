@@ -35,18 +35,18 @@ docker run --rm \
     SQLITE_SRC=/tmp/krestel-sqlite/sqlite-amalgamation-3550000/sqlite3.c
     test -f "$SQLITE_SRC"
     mkdir -p /home/rust/src/.armv7-sqlite
-    arm-linux-musleabihf-gcc -O2 -fPIC \
+    "$TARGET_CC" -O2 -fPIC \
       -DSQLITE_THREADSAFE=1 \
       -DSQLITE_OMIT_LOAD_EXTENSION \
       -DSQLITE_DEFAULT_MEMSTATUS=0 \
       -c "$SQLITE_SRC" -o /home/rust/src/.armv7-sqlite/sqlite3.o
-    arm-linux-musleabihf-ar rcs /home/rust/src/.armv7-sqlite/libsqlite3.a /home/rust/src/.armv7-sqlite/sqlite3.o
+    "$TARGET_AR" rcs /home/rust/src/.armv7-sqlite/libsqlite3.a /home/rust/src/.armv7-sqlite/sqlite3.o
     cd /home/rust/src/daemon/kresteld
     RUSTFLAGS="-L native=/home/rust/src/.armv7-sqlite" cargo build --release --target armv7-unknown-linux-musleabihf
     BIN=/home/rust/src/daemon/kresteld/target/armv7-unknown-linux-musleabihf/release/kresteld
     test -x "$BIN"
     file "$BIN"
-    arm-linux-musleabihf-readelf -h "$BIN" | grep -q "Machine:.*ARM"
+    readelf -h "$BIN" | grep -q "Machine:.*ARM"
   '
 
 echo "ARMv7 musl candidate built: daemon/kresteld/target/armv7-unknown-linux-musleabihf/release/kresteld"
