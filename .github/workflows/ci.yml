@@ -120,6 +120,12 @@ jobs:
           printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'sqlite_journal_mode: wal'
           printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'sqlite_foreign_keys: on'
           test -s "$TMP_DIR/data/index/krestel.sqlite"
+          PROBE_OUTPUT="$(sh scripts/orbic/probe-rc400l.sh --json --binary "$BIN")"
+          printf '%s\n' "$PROBE_OUTPUT"
+          printf '%s\n' "$PROBE_OUTPUT" | grep -q 'Class:.*ELF32'
+          printf '%s\n' "$PROBE_OUTPUT" | grep -q 'Machine:.*ARM'
+          printf '%s\n' "$PROBE_OUTPUT" | grep -q 'Tag_ABI_VFP_args: VFP registers'
+          printf '%s\n' "$PROBE_OUTPUT" | grep -q 'dynamic interpreter: absent'
       - name: Upload ARMv7 musl candidate
         uses: actions/upload-artifact@v4
         with:
