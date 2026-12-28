@@ -2,7 +2,7 @@
 
 Project Krestel is a proposed pocket-sized, **receive-only** wireless monitoring platform built around a rooted **Verizon Orbic Speed (RC400L)** mobile hotspot, with add-on radio hardware in a custom 3D-printed backplate. The target is cellular, Wi-Fi, Sub-GHz, and Bluetooth observation with a local investigation dashboard. The architecture is still being validated; the hardware assembly is not yet deployable.
 
-> **Status: early development.** Most of this repo is design work, simulations, and bench drafts. Nothing here has been tested on a real RC400L yet.
+> **Status: early development.** Most of this repo is design work, simulations, and bench drafts. Nothing here has been tested on a real RC400L yet. CI now cross-compiles a statically linked ARMv7 musl daemon candidate and runs a replay/SQLite smoke test under QEMU; this is not physical-device validation.
 
 ## The hardware mod
 
