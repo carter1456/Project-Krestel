@@ -192,6 +192,7 @@ impl Pipeline {
         let lock_state = match lock_report(&ev) {
             LockReport::Locked => "locked",
             LockReport::Unlocked(_) => "unlocked",
+            LockReport::Incomplete(_) => "incomplete",
             LockReport::NotReported => "unknown",
         };
         let hb = if ev.event_kind == "heartbeat" { Some(host as i64) } else { None };

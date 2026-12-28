@@ -18,6 +18,16 @@ use std::time::Duration;
 
 pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';";
 
+// Bound the number of request handlers and the initial dashboard payload. SSE
+// streams occupy a worker while connected, so an unbounded thread-per-client
+// server would let local clients exhaust the hotspot's small memory budget.
+const MAX_HTTP_WORKERS: usize = 8;
+const HTTP_QUEUE_CAPACITY: usize = 8;
+const DASHBOARD_EVENT_LIMIT: i64 = 1000;
+const DASHBOARD_INCIDENT_LIMIT: i64 = 500;
+const DASHBOARD_ALERT_LIMIT: i64 = 250;
+const DASHBOARD_BASELINE_LIMIT: i64 = 250;
+
 pub struct Response {
     pub status: u16,
     pub reason: &'static str,
@@ -86,72 +96,38 @@ pub fn session_payload(db: &Db) -> Json {
     let sessions = db
         .query("SELECT session_id, first_wall, last_wall, events FROM sessions ORDER BY session_id", &[])
         .unwrap_or_default();
-    let events_rows = db
-        .query("SELECT raw_json FROM observations ORDER BY host_ms, id", &[])
+    let mut event_rows = db
+        .query(
+            "SELECT id, raw_json FROM observations ORDER BY host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_EVENT_LIMIT)],
+        )
         .unwrap_or_default();
+    event_rows.reverse();
+    let mut event_ids = Vec::new();
     let mut events = Vec::new();
-    for r in events_rows {
-        if let Some(s) = r.first().and_then(|v| v.as_str()) {
-            if let Ok(v) = Json::parse(s) {
-                events.push(v);
+    for row in event_rows {
+        if let (Some(id), Some(raw)) = (
+            row.first().and_then(|v| v.as_i64()),
+            row.get(1).and_then(|v| v.as_str()),
+        ) {
+            if let Ok(event) = Json::parse(raw) {
+                event_ids.push(id);
+                events.push(event);
             }
         }
     }
-    let inc_rows = db
+    let incidents = incidents_json_for(db, Some(&event_ids));
+    let mut baseline = db
         .query(
-            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms, id",
-            &[],
+            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_BASELINE_LIMIT)],
         )
         .unwrap_or_default();
-    let mut incidents = Vec::new();
-    for r in inc_rows {
-        let id = r[0].as_i64().unwrap_or(0);
-        let members = db
-            .query("SELECT observation_id FROM incident_members WHERE incident_id=?1 ORDER BY observation_id", &[Value::Int(id)])
-            .unwrap_or_default();
-        // observation_indexes are zero-based positions in the events array ordered by host_ms, id.
-        let mut indexes = Vec::new();
-        for m in members {
-            if let Some(oid) = m.first().and_then(|v| v.as_i64()) {
-                let pos = db
-                    .query_i64(
-                        "SELECT COUNT(*) FROM observations o WHERE (o.host_ms < (SELECT host_ms FROM observations WHERE id=?1)) OR (o.host_ms = (SELECT host_ms FROM observations WHERE id=?1) AND o.id < ?1)",
-                        &[Value::Int(oid)],
-                    )
-                    .unwrap_or(0);
-                indexes.push(Json::int(pos));
-            }
-        }
-        let radios = r[8].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
-        let reasons = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
-        let radio = match &radios {
-            Json::Arr(a) if a.len() == 1 => a[0].clone(),
-            Json::Arr(a) if a.len() > 1 => Json::str("multi"),
-            _ => Json::str("system"),
-        };
-        incidents.push(Json::obj(vec![
-            ("id", Json::str(format!("inc-{}", id))),
-            ("session_id", text_val(&r[1])),
-            ("start_host_ms", text_val(&r[2])),
-            ("end_host_ms", text_val(&r[3])),
-            ("radio", radio),
-            ("radios", radios),
-            ("urgency", text_val(&r[4])),
-            ("confidence", text_val(&r[5])),
-            ("event_type", text_val(&r[6])),
-            ("headline", text_val(&r[7])),
-            ("observed_vs_inferred", Json::str("inferred")),
-            ("observation_indexes", Json::Arr(indexes)),
-            ("reasons", reasons),
-            ("observation_count", text_val(&r[10])),
-        ]));
-    }
-    let baseline = db
-        .query(
-            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id",
-            &[],
-        )
-        .unwrap_or_default();
+    baseline.reverse();
+    let total_observations = db
+        .query_i64("SELECT COUNT(*) FROM observations", &[])
+        .unwrap_or(0);
+    let loaded_observations = events.len() as i64;
     let first = sessions.first();
     Json::obj(vec![
         ("is_example_data", Json::Bool(false)),
@@ -166,6 +142,14 @@ pub fn session_payload(db: &Db) -> Json {
         ("sessions", rows_to_json(sessions, &["session_id", "first_wall", "last_wall", "events"])),
         ("events", Json::Arr(events)),
         ("incidents", Json::Arr(incidents)),
+        (
+            "history_window",
+            Json::obj(vec![
+                ("total_observations", Json::int(total_observations)),
+                ("loaded_observations", Json::int(loaded_observations)),
+                ("truncated", Json::Bool(total_observations > loaded_observations)),
+            ]),
+        ),
         (
             "baseline_history",
             rows_to_json(
@@ -228,9 +212,13 @@ pub fn health_payload(db: &Db, data_dir: &Path) -> Json {
 }
 
 pub fn alerts_payload(db: &Db) -> Json {
-    let rows = db
-        .query("SELECT id, observation_id, host_ms, urgency, confidence, headline, profile, delivered, suppressed_reason, action_json FROM alerts ORDER BY id", &[])
+    let mut rows = db
+        .query(
+            "SELECT id, observation_id, host_ms, urgency, confidence, headline, profile, delivered, suppressed_reason, action_json FROM alerts ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_ALERT_LIMIT)],
+        )
         .unwrap_or_default();
+    rows.reverse();
     let mut out = Vec::new();
     for r in rows {
         let action = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Null);
@@ -343,9 +331,13 @@ pub fn route_with(db: &Db, data_dir: &Path, method: &str, path: &str, opts: &Ser
         "/api/v1/alerts" => Response::json(200, "OK", alerts_payload(db)),
         "/api/v1/incidents" => Response::json(200, "OK", incidents_payload(db)),
         "/api/v1/observations" => {
-            let since = query_param(query_path, "since").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
             let limit = query_param(query_path, "limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(1000).clamp(1, 10000);
-            Response::json(200, "OK", observations_payload(db, since, limit))
+            if let Some(before) = query_param(query_path, "before").and_then(|s| s.parse::<i64>().ok()) {
+                Response::json(200, "OK", observations_before_payload(db, before, limit))
+            } else {
+                let since = query_param(query_path, "since").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+                Response::json(200, "OK", observations_payload(db, since, limit))
+            }
         }
         "/api/v1/coverage" => Response::json(200, "OK", coverage_payload(db)),
         "/api/v1/locks" => Response::json(200, "OK", locks_payload(db)),
@@ -378,6 +370,7 @@ pub fn route_with(db: &Db, data_dir: &Path, method: &str, path: &str, opts: &Ser
                             Json::str("/api/v1/alerts"),
                             Json::str("/api/v1/incidents"),
                             Json::str("/api/v1/observations?since=<id>"),
+                            Json::str("/api/v1/observations?before=<id>&limit=<n>"),
                             Json::str("/api/v1/coverage"),
                             Json::str("/api/v1/locks"),
                             Json::str("/api/v1/events/stream"),
@@ -536,16 +529,61 @@ pub fn serve_with(data_dir: &Path, bind: &str, opts: ServeOptions) -> std::io::R
         Some(w) => eprintln!("kresteld read-only API + dashboard listening on http://{} (web dir {})", bind, w.display()),
         None => eprintln!("kresteld read-only API listening on http://{}", bind),
     }
-    let data_dir = data_dir.to_path_buf();
+    let data_dir = std::sync::Arc::new(data_dir.to_path_buf());
     let opts = std::sync::Arc::new(opts);
     let db_path = std::sync::Arc::new(db_path);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<TcpStream>(HTTP_QUEUE_CAPACITY);
+    let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+
+    // Fixed workers prevent one thread per connection. The bounded queue
+    // applies backpressure; excess clients receive 503 instead of consuming
+    // unbounded RAM/threads. A worker releases the receiver lock before
+    // handling a connection, so multiple workers can serve concurrently.
+    for _ in 0..MAX_HTTP_WORKERS {
+        let d = data_dir.clone();
+        let o = opts.clone();
+        let p = db_path.clone();
+        let worker_rx = rx.clone();
+        std::thread::spawn(move || loop {
+            let next = {
+                let guard = worker_rx.lock().unwrap_or_else(|e| e.into_inner());
+                guard.recv()
+            };
+            let Ok(stream) = next else { break; };
+            handle(&p, &d, &o, stream);
+        });
+    }
+
     for conn in listener.incoming() {
         match conn {
-            Ok(s) => {
-                let d = data_dir.clone();
-                let o = opts.clone();
-                let p = db_path.clone();
-                std::thread::spawn(move || handle(&p, &d, &o, s));
+            Ok(mut stream) => {
+                if let Err(err) = tx.try_send(stream) {
+                    stream = match err {
+                        std::sync::mpsc::TrySendError::Full(s)
+                        | std::sync::mpsc::TrySendError::Disconnected(s) => s,
+                    };
+                    // Drain the bounded request header before closing. Closing a
+                    // TCP socket with unread request bytes can turn a valid 503
+                    // into a reset at the client, hiding the overload response.
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+                    let mut header = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while header.len() < 16 * 1024 {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                header.extend_from_slice(&chunk[..n]);
+                                if header.windows(4).any(|w| w == b"\r\n\r\n") {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let busy = Response::error(503, "Service Unavailable", "server busy; retry shortly");
+                    let _ = stream.write_all(&busy.to_bytes());
+                }
             }
             Err(_) => continue,
         }
@@ -592,14 +630,21 @@ fn meta_value(db: &Db, key: &str) -> Option<String> {
 }
 
 fn raw_events(db: &Db) -> Vec<(i64, i64, Json)> {
-    raw_events_with_ids(db).into_iter().map(|(_, h, e)| (0, h, e)).collect()
+    raw_events_with_ids(db, DASHBOARD_EVENT_LIMIT)
+        .into_iter()
+        .map(|(_, h, e)| (0, h, e))
+        .collect()
 }
 
-/// (observation id, host_ms, raw event) ordered by host_ms, id.
-fn raw_events_with_ids(db: &Db) -> Vec<(i64, i64, Json)> {
-    let rows = db
-        .query("SELECT id, host_ms, raw_json FROM observations ORDER BY host_ms, id", &[])
+/// Most recent bounded observation window, returned in chronological order.
+fn raw_events_with_ids(db: &Db, limit: i64) -> Vec<(i64, i64, Json)> {
+    let mut rows = db
+        .query(
+            "SELECT id, host_ms, raw_json FROM observations ORDER BY host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(limit.clamp(1, DASHBOARD_EVENT_LIMIT))],
+        )
         .unwrap_or_default();
+    rows.reverse();
     rows.into_iter()
         .filter_map(|r| {
             let id = r.first().and_then(|v| v.as_i64())?;
@@ -619,12 +664,13 @@ fn incidents_json(db: &Db) -> Vec<Json> {
 /// that snapshot so a live ingest running concurrently can never produce an index
 /// past the end of the events array.
 fn incidents_json_for(db: &Db, order: Option<&[i64]>) -> Vec<Json> {
-    let inc_rows = db
+    let mut inc_rows = db
         .query(
-            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms, id",
-            &[],
+            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_INCIDENT_LIMIT)],
         )
         .unwrap_or_default();
+    inc_rows.reverse();
     let mut incidents = Vec::new();
     for r in inc_rows {
         let id = r[0].as_i64().unwrap_or(0);
@@ -648,6 +694,11 @@ fn incidents_json_for(db: &Db, order: Option<&[i64]>) -> Vec<Json> {
                     .unwrap_or(0);
                 indexes.push(Json::int(pos));
             }
+        }
+        // When building the dashboard's bounded event window, omit incidents
+        // whose observations all predate that window instead of showing empty links.
+        if order.is_some() && indexes.is_empty() {
+            continue;
         }
         let radios = r[8].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
         let reasons = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
@@ -724,6 +775,49 @@ fn ev_str<'a>(e: &'a Json, path: &[&str]) -> Option<&'a str> {
     cur.as_str()
 }
 
+/// Return an older page of observations for historical review. Rows are
+/// fetched newest-first from the cursor, then returned in chronological order.
+pub fn observations_before_payload(db: &Db, before: i64, limit: i64) -> Json {
+    let limit = limit.clamp(1, 10000);
+    let mut rows = db
+        .query(
+            "SELECT id, ingest_seq, host_ms, sensor_id, event_kind, radio, event_type, urgency, confidence, headline, raw_json FROM observations WHERE id < ?1 ORDER BY id DESC LIMIT ?2",
+            &[Value::Int(before), Value::Int(limit)],
+        )
+        .unwrap_or_default();
+    rows.reverse();
+    let mut out = Vec::new();
+    let mut cursor = before;
+    for r in rows {
+        let id = r[0].as_i64().unwrap_or(0);
+        cursor = cursor.min(id);
+        out.push(Json::obj(vec![
+            ("id", Json::int(id)),
+            ("ingest_seq", text_val(&r[1])),
+            ("host_ms", text_val(&r[2])),
+            ("sensor_id", text_val(&r[3])),
+            ("event_kind", text_val(&r[4])),
+            ("radio", text_val(&r[5])),
+            ("event_type", text_val(&r[6])),
+            ("urgency", text_val(&r[7])),
+            ("confidence", text_val(&r[8])),
+            ("headline", text_val(&r[9])),
+            ("event", r[10].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Null)),
+        ]));
+    }
+    let has_more = if out.is_empty() {
+        false
+    } else {
+        db.query_i64("SELECT EXISTS(SELECT 1 FROM observations WHERE id < ?1)", &[Value::Int(cursor)]).unwrap_or(0) == 1
+    };
+    Json::obj(vec![
+        ("before", Json::int(before)),
+        ("cursor", Json::int(cursor)),
+        ("has_more", Json::Bool(has_more)),
+        ("observations", Json::Arr(out)),
+    ])
+}
+
 /// Coverage summary built only from stored coverage/gap records.
 pub fn coverage_payload(db: &Db) -> Json {
     use std::collections::BTreeMap;
@@ -797,8 +891,11 @@ pub fn coverage_payload(db: &Db) -> Json {
             ])
         })
         .collect();
+    let total_observations = db.query_i64("SELECT COUNT(*) FROM observations", &[]).unwrap_or(0);
     Json::obj(vec![
         ("session_duration_s", Json::float(duration_s.round())),
+        ("window_observations", Json::int(events.len() as i64)),
+        ("window_limited", Json::Bool(total_observations > events.len() as i64)),
         (
             "wifi",
             Json::obj(vec![
@@ -828,22 +925,21 @@ pub fn coverage_payload(db: &Db) -> Json {
 
 /// Receive-only lock status as reported by the sensors themselves.
 pub fn locks_payload(db: &Db) -> Json {
+    // Count historical violations in SQL; only the recent bounded window is
+    // needed to report the latest heartbeat counters and lock state.
+    let violations = db
+        .query_i64("SELECT COUNT(*) FROM observations WHERE event_type='rx_lock_violation'", &[])
+        .unwrap_or(0);
+    let manifest_seen = db
+        .query_i64("SELECT COUNT(*) FROM observations WHERE event_type='rx_lock_manifest'", &[])
+        .unwrap_or(0) > 0;
     let events = raw_events(db);
-    let mut violations = 0i64;
     let mut last_violation_count: Option<i64> = None;
     let mut last_ignored: Option<i64> = None;
-    let mut manifest_seen = false;
     let mut last_lock_state = "unknown".to_string();
     let mut per_sensor: Vec<Json> = Vec::new();
     for (_, _, e) in &events {
-        let et = ev_str(e, &["classification", "event_type"]).unwrap_or("");
         let m = e.get("measurements");
-        if et == "rx_lock_violation" {
-            violations += 1;
-        }
-        if et == "rx_lock_manifest" {
-            manifest_seen = true;
-        }
         if let Some(v) = m.and_then(|m| m.get("lock_violation_count")).and_then(|v| v.as_i64()) {
             last_violation_count = Some(v);
         }
@@ -904,12 +1000,11 @@ fn sensor_name(radio: &str) -> &'static str {
 
 /// Session payload shaped for the web dashboard (web/app.js), built from SQLite.
 pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
-    let base = session_payload(db);
-    let events_all = raw_events_with_ids(db);
+    let events_all = raw_events_with_ids(db, DASHBOARD_EVENT_LIMIT);
     let event_ids: Vec<i64> = events_all.iter().map(|(id, _, _)| *id).collect();
     let events: Vec<Json> = events_all.iter().map(|(_, _, e)| e.clone()).collect();
     let sessions = db
-        .query("SELECT session_id, first_wall FROM sessions ORDER BY rowid", &[])
+        .query("SELECT session_id, first_wall, last_wall, events FROM sessions ORDER BY rowid", &[])
         .unwrap_or_default();
     let sid = sessions
         .iter()
@@ -918,12 +1013,15 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         .or_else(|| sessions.first().and_then(|r| r.first()).and_then(|v| v.as_str()))
         .unwrap_or("no-session")
         .to_string();
-    let started_wall = events
+    let started_wall = sessions
         .iter()
-        .find_map(|e| e.get("wall_time").and_then(|w| w.as_str()).map(|s| s.to_string()))
-        .or_else(|| sessions.iter().find_map(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string())));
-    let min_host = events_all.iter().map(|e| e.1).min().unwrap_or(0);
-    let max_host = events_all.iter().map(|e| e.1).max().unwrap_or(0);
+        .find(|r| r.first().and_then(|v| v.as_str()) == Some(sid.as_str()))
+        .and_then(|r| r.get(1).and_then(|v| v.as_str()).map(|s| s.to_string()));
+    // Full-session duration and total count are cheap indexed aggregates; the
+    // dashboard itself only materializes the most recent bounded event window.
+    let min_host = db.query_i64("SELECT COALESCE(MIN(host_ms), 0) FROM observations", &[]).unwrap_or(0);
+    let max_host = db.query_i64("SELECT COALESCE(MAX(host_ms), 0) FROM observations", &[]).unwrap_or(0);
+    let total_observations = db.query_i64("SELECT COUNT(*) FROM observations", &[]).unwrap_or(0);
 
     let sensor_rows = db
         .query("SELECT sensor_id, radio, last_seen_host_ms, last_heartbeat_host_ms, events, lock_state FROM sensors ORDER BY sensor_id", &[])
@@ -939,7 +1037,7 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
                 &[Value::Text(sid_s.clone())],
             )
             .unwrap_or(0);
-        let state = if lock == "unlocked" { "degraded" } else { "ok" };
+        let state = if lock == "unlocked" || lock == "incomplete" { "degraded" } else { "ok" };
         sensors.push(Json::obj(vec![
             ("sensor_id", Json::str(sid_s.clone())),
             ("radio", Json::str(radio.clone())),
@@ -959,12 +1057,23 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ]));
     }
 
-    let baseline = base.get("baseline_history").cloned().unwrap_or(Json::Arr(vec![]));
+    let mut baseline_rows = db
+        .query(
+            "SELECT at_wall, target, action, original_urgency, original_confidence, original_event_type, original_headline, note FROM baseline_history ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_BASELINE_LIMIT)],
+        )
+        .unwrap_or_default();
+    baseline_rows.reverse();
+    let baseline = rows_to_json(
+        baseline_rows,
+        &["at_wall", "target", "action", "original_urgency", "original_confidence", "original_event_type", "original_headline", "note"],
+    );
     let health = health_payload(db, data_dir);
     let storage = health.get("storage").cloned().unwrap_or(Json::Null);
     let idx_bytes = storage.get("incident_index_used_bytes").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let cap_bytes = storage.get("capture_ring_used_bytes").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let input_state = meta_value(db, "live_input_state").unwrap_or_else(|| "not_live".into());
+    let loaded_observations = events.len() as i64;
 
     let mut d: Vec<(String, Json)> = vec![
         ("is_example_data".into(), Json::Bool(false)),
@@ -982,6 +1091,12 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ),
         ("host_clock_offsets_ms".into(), Json::obj(vec![])),
         ("events".into(), Json::Arr(events)),
+        ("history_window".into(), Json::obj(vec![
+            ("total_observations", Json::int(total_observations)),
+            ("loaded_observations", Json::int(loaded_observations)),
+            ("limit", Json::int(DASHBOARD_EVENT_LIMIT)),
+            ("truncated", Json::Bool(total_observations > loaded_observations)),
+        ])),
         ("incidents".into(), Json::Arr(incidents_json_for(db, Some(&event_ids)))),
         ("bookmarks".into(), Json::Arr(vec![])),
         ("coverage".into(), coverage_payload(db)),
@@ -1005,7 +1120,7 @@ pub fn dashboard_session(db: &Db, data_dir: &Path) -> Json {
         ),
         ("baseline_history".into(), baseline),
     ];
-    let rows = base.get("sessions").cloned().unwrap_or(Json::Arr(vec![]));
+    let rows = rows_to_json(sessions.clone(), &["session_id", "first_wall", "last_wall", "events"]);
     let inner = Json::Obj(d.clone());
     d.push(("source".into(), Json::str("kresteld")));
     d.push(("live".into(), Json::Bool(true)));

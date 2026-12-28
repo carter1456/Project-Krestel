@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS observations (
   ingest_seq INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_obs_session_host ON observations(session_id, host_ms);
+CREATE INDEX IF NOT EXISTS idx_obs_host_id ON observations(host_ms, id);
 CREATE INDEX IF NOT EXISTS idx_obs_radio ON observations(radio);
 CREATE TABLE IF NOT EXISTS incidents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS incidents (
   observation_count INTEGER NOT NULL DEFAULT 0,
   acknowledged INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_incident_start_id ON incidents(start_host_ms, id);
 CREATE TABLE IF NOT EXISTS incident_members (
   incident_id INTEGER NOT NULL REFERENCES incidents(id),
   observation_id INTEGER NOT NULL REFERENCES observations(id),

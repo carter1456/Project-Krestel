@@ -4,11 +4,12 @@ use kresteld::acquisition::{parse_event_line, Acquisition, Acquired, Confidence,
 use kresteld::alerts::{base_pattern, AlertConfig, AlertEngine, AlertInput, Profile, StepKind};
 use kresteld::classification::headline;
 use kresteld::detection::{detect, family_for, Family, LockReport, lock_report};
-use kresteld::http_api::{route, CSP};
+use kresteld::http_api::{dashboard_session, route, CSP};
 use kresteld::incidents::{Correlator, Member};
 use kresteld::json::Json;
 use kresteld::pipeline::{Pipeline, PipelineConfig};
 use kresteld::storage::{is_capture_name, rotate_captures, Store};
+use kresteld::sqlite::Value;
 use std::fs;
 use std::io::{BufReader, Cursor, Read, Write};
 use std::net::TcpStream;
@@ -93,7 +94,8 @@ fn detection_preserves_low_confidence_and_wording_rules() {
     assert!(d.alertable, "single low-confidence indicator must be surfaced");
     assert_eq!(d.urgency, Urgency::Orange);
     assert_eq!(d.confidence, Confidence::Low);
-    assert_eq!(d.family, Family::Stingray);
+    assert_eq!(d.family, Family::CellOther);
+    assert!(d.notes.iter().any(|n| n.contains("does not identify an interception system")));
 
     let sub = r#"{"schema_version":"1.0","sensor_id":"esp32-cc1101","session_id":"s","monotonic_ms":10,"wall_time":null,"event_kind":"observation","radio_context":{"radio":"subghz","frequency_mhz":433.92},"measurements":{"repeats_in_window":3},"classification":{"event_type":"subghz_repeated_pattern","urgency":"orange","observed_vs_inferred":"observed","reasons":["repeats"]},"confidence":"medium"}"#;
     let ev = parse_event_line(sub).unwrap();
@@ -118,8 +120,8 @@ fn detection_preserves_low_confidence_and_wording_rules() {
 #[test]
 fn blunt_headlines_follow_confidence_not_urgency() {
     let ev = parse_event_line(CELL_LOW).unwrap();
-    assert_eq!(headline(Family::Stingray, "cell_identity_request_imsi", Confidence::Low, &ev), "Odd cell tower ID request");
-    assert_eq!(headline(Family::Stingray, "cell_identity_request_imsi", Confidence::Medium, &ev), "Odd cell tower ID request");
+    assert_eq!(headline(Family::CellOther, "cell_identity_request_imsi", Confidence::Low, &ev), "Unusual cellular identity request");
+    assert_eq!(headline(Family::CellOther, "cell_identity_request_imsi", Confidence::Medium, &ev), "Unusual cellular identity request");
     assert_eq!(headline(Family::Stingray, "cell_imsi_catcher_correlated", Confidence::High, &ev), "Likely Stingray detected");
     assert_eq!(headline(Family::Stingray, "cell_imsi_catcher_correlated", Confidence::Confirmed, &ev), "Stingray detected");
     assert_eq!(headline(Family::WifiCopycat, "wifi_duplicate_ssid", Confidence::High, &ev), "Likely fake Wi-Fi copycat");
@@ -183,22 +185,31 @@ fn member(id: i64, t: u64, radio: &str, urg: Urgency, conf: Confidence, family: 
 }
 
 #[test]
-fn correlation_window_groups_across_radios_and_keeps_scores() {
+fn correlation_window_requires_same_radio_and_session() {
     let mut c = Correlator::new(15_000);
     c.add("s", member(1, 100_000, "cellular", Urgency::Orange, Confidence::Low, Family::Stingray, "cell_identity_request_imsi", "Odd cell tower ID request"));
     c.add("s", member(2, 110_000, "wifi", Urgency::Orange, Confidence::Medium, Family::WifiCopycat, "wifi_duplicate_ssid", "Odd Wi-Fi network with a matching name"));
     c.add("s", member(3, 200_000, "ble", Urgency::Yellow, Confidence::Low, Family::BleUnknown, "ble_unknown_device", "Unfamiliar Bluetooth device"));
     c.add("other", member(4, 101_000, "cellular", Urgency::Red, Confidence::High, Family::Stingray, "cell_imsi_catcher_correlated", "Likely Stingray detected"));
-    assert_eq!(c.incidents().len(), 3);
-    let first = &c.incidents()[0];
-    assert_eq!(first.members, vec![1, 2]);
-    assert_eq!(first.radios.len(), 2);
-    assert_eq!(first.urgency, Urgency::Orange);
-    assert_eq!(first.confidence, Confidence::Medium);
-    assert_eq!(first.event_type, "wifi_duplicate_ssid");
+    assert_eq!(c.incidents().len(), 4, "time proximity across radios or sessions is not causal evidence");
+    assert_eq!(c.incidents()[0].members, vec![1]);
+    assert_eq!(c.incidents()[1].members, vec![2]);
+    assert_eq!(c.incidents()[2].members, vec![3]);
+    assert_eq!(c.incidents()[3].members, vec![4]);
+    assert!(c.incidents().iter().all(|incident| incident.radios.len() == 1));
+
+    // Same-radio observations in the same session and time window still group.
+    let mut c = Correlator::new(15_000);
+    c.add("s", member(5, 100_000, "wifi", Urgency::Orange, Confidence::Low, Family::WifiCopycat, "wifi_duplicate_ssid", "Odd Wi-Fi network"));
+    c.add("s", member(6, 110_000, "wifi", Urgency::Yellow, Confidence::Medium, Family::WifiOther, "wifi_unusual_beacon", "Unusual Wi-Fi beacon"));
+    assert_eq!(c.incidents().len(), 1);
+    let grouped = &c.incidents()[0];
+    assert_eq!(grouped.members, vec![5, 6]);
+    assert_eq!(grouped.urgency, Urgency::Orange);
+    assert_eq!(grouped.confidence, Confidence::Medium);
 
     let mut c = Correlator::new(5_000);
-    c.add("s", member(1, 0, "cellular", Urgency::Yellow, Confidence::Low, Family::Stingray, "a", "A"));
+    c.add("s", member(1, 0, "wifi", Urgency::Yellow, Confidence::Low, Family::WifiOther, "a", "A"));
     c.add("s", member(2, 6_000, "wifi", Urgency::Yellow, Confidence::Low, Family::WifiOther, "b", "B"));
     assert_eq!(c.incidents().len(), 2, "outside the window stays separate");
 }
@@ -236,7 +247,7 @@ fn sqlite_wal_batch_and_baseline_history_preserves_original() {
         .unwrap();
     assert_eq!(hist[0][0].as_str(), Some("orange"));
     assert_eq!(hist[0][1].as_str(), Some("low"));
-    assert_eq!(hist[0][2].as_str(), Some("Odd cell tower ID request"));
+    assert_eq!(hist[0][2].as_str(), Some("Unusual cellular identity request"));
     assert_eq!(hist[1][3].as_str(), Some("still expected"));
 }
 
@@ -462,6 +473,156 @@ fn http_read_only_csp_and_export_headers() {
     assert!(export.contains("Content-Disposition: attachment;"));
     assert!(export.contains("X-Content-Type-Options: nosniff"));
     assert!(export.contains(CSP));
+}
+
+#[test]
+fn incomplete_receive_only_manifest_is_persisted_as_degraded() {
+    let dir = tmpdir("incomplete-lock");
+    let mut pipeline = Pipeline::open(&dir, PipelineConfig::default()).unwrap();
+    pipeline.begin_live().unwrap();
+    pipeline.ingest_live_line(
+        r#"{"schema_version":"1.0","sensor_id":"esp32-s3","session_id":"lock-test","monotonic_ms":1000,"wall_time":null,"event_kind":"heartbeat","radio_context":{"radio":"system"},"measurements":{"rx_lock":true},"classification":{"event_type":"rx_lock_manifest","urgency":"orange","observed_vs_inferred":"observed","reasons":["partial manifest"]},"confidence":"low"}"#,
+    ).unwrap();
+    pipeline.finish_live().unwrap();
+    drop(pipeline);
+
+    let store = Store::open(&dir).unwrap();
+    let row = store.db.query(
+        "SELECT lock_state FROM sensors WHERE sensor_id='esp32-s3'",
+        &[],
+    ).unwrap();
+    assert_eq!(row[0][0].as_str(), Some("incomplete"));
+
+    let dashboard = dashboard_session(&store.db, &dir);
+    let sensors = dashboard.get("sensors").and_then(|v| v.as_array()).unwrap();
+    let sensor = sensors.iter().find(|v| v.get("sensor_id").and_then(|x| x.as_str()) == Some("esp32-s3")).unwrap();
+    assert_eq!(sensor.get("state").and_then(|v| v.as_str()), Some("degraded"));
+}
+
+#[test]
+fn dashboard_history_is_bounded_and_older_observations_are_pageable() {
+    let dir = tmpdir("dashboard-window");
+    let store = Store::open(&dir).unwrap();
+    let indexes = store.db.query(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_obs_host_id', 'idx_incident_start_id') ORDER BY name",
+        &[],
+    ).unwrap();
+    assert_eq!(indexes.len(), 2, "bounded history queries need supporting indexes");
+    store.db.execute(
+        "INSERT INTO sessions(session_id, first_wall, last_wall, events) VALUES (?1, ?2, ?3, ?4)",
+        &[
+            Value::Text("s".into()),
+            Value::Text("2026-12-28T00:00:00Z".into()),
+            Value::Text("2026-12-28T00:16:45Z".into()),
+            Value::Int(1005),
+        ],
+    ).unwrap();
+
+    for i in 1..=1005i64 {
+        let raw = format!(
+            r#"{{"schema_version":"1.0","sensor_id":"esp32-ble0","session_id":"s","monotonic_ms":{},"wall_time":"2026-12-28T00:00:00Z","event_kind":"observation","radio_context":{{"radio":"ble"}},"measurements":{{}},"classification":{{"event_type":"ble_unknown_device","urgency":"yellow","observed_vs_inferred":"observed","reasons":[]}},"confidence":"low"}}"#,
+            i
+        );
+        store.db.execute(
+            "INSERT INTO observations(session_id, sensor_id, monotonic_ms, host_ms, wall_time, event_kind, radio, event_type, urgency, confidence, observed_vs_inferred, headline, family, alertable, reasons_json, notes_json, raw_json, ingest_seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            &[
+                Value::Text("s".into()),
+                Value::Text("esp32-ble0".into()),
+                Value::Int(i),
+                Value::Int(i),
+                Value::Text("2026-12-28T00:00:00Z".into()),
+                Value::Text("observation".into()),
+                Value::Text("ble".into()),
+                Value::Text("ble_unknown_device".into()),
+                Value::Text("yellow".into()),
+                Value::Text("low".into()),
+                Value::Text("observed".into()),
+                Value::Text("Unfamiliar Bluetooth device".into()),
+                Value::Text("ble_unknown".into()),
+                Value::Int(1),
+                Value::Text("[]".into()),
+                Value::Text("[]".into()),
+                Value::Text(raw),
+                Value::Int(i),
+            ],
+        ).unwrap();
+    }
+
+    let payload = dashboard_session(&store.db, &dir);
+    assert_eq!(payload.get("events").and_then(|v| v.as_array()).unwrap().len(), 1000);
+    let window = payload.get("history_window").unwrap();
+    assert_eq!(window.get("total_observations").and_then(|v| v.as_i64()), Some(1005));
+    assert_eq!(window.get("loaded_observations").and_then(|v| v.as_i64()), Some(1000));
+    assert_eq!(window.get("truncated").and_then(|v| v.as_bool()), Some(true));
+
+    let page = route(&store.db, &dir, "GET", "/api/v1/observations?before=6&limit=3");
+    assert_eq!(page.status, 200);
+    let body = Json::parse(&page.body).unwrap();
+    let ids: Vec<i64> = body.get("observations").and_then(|v| v.as_array()).unwrap()
+        .iter().map(|v| v.get("id").and_then(|id| id.as_i64()).unwrap()).collect();
+    assert_eq!(ids, vec![3, 4, 5]);
+    assert_eq!(body.get("has_more").and_then(|v| v.as_bool()), Some(true));
+
+    let last_page = route(&store.db, &dir, "GET", "/api/v1/observations?before=3&limit=3");
+    let body = Json::parse(&last_page.body).unwrap();
+    let ids: Vec<i64> = body.get("observations").and_then(|v| v.as_array()).unwrap()
+        .iter().map(|v| v.get("id").and_then(|id| id.as_i64()).unwrap()).collect();
+    assert_eq!(ids, vec![1, 2]);
+    assert_eq!(body.get("has_more").and_then(|v| v.as_bool()), Some(false));
+}
+
+#[test]
+fn http_server_bounds_concurrent_connections() {
+    let dir = tmpdir("http-cap");
+    let _store = Store::open(&dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+
+    let bin = env!("CARGO_BIN_EXE_kresteld");
+    let mut child = Command::new(bin)
+        .args(["serve", "--data-dir", dir.to_str().unwrap(), "--bind", &addr.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let mut ready = false;
+    for _ in 0..50 {
+        if TcpStream::connect(addr).is_ok() {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ready, "HTTP server did not start listening");
+
+    let mut streams = Vec::new();
+    for _ in 0..8 {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut hello = Vec::new();
+        let mut chunk = [0u8; 256];
+        while !String::from_utf8_lossy(&hello).contains("event: hello") {
+            let n = s.read(&mut chunk).unwrap();
+            if n == 0 { break; }
+            hello.extend_from_slice(&chunk[..n]);
+        }
+        assert!(String::from_utf8_lossy(&hello).contains("event: hello"));
+        streams.push(s);
+    }
+    for _ in 0..8 {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        streams.push(s);
+    }
+
+    let overloaded = http_exchange(&addr.to_string(), "GET /api/v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(overloaded.starts_with("HTTP/1.1 503"), "{}", overloaded);
 }
 
 #[test]

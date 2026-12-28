@@ -461,6 +461,15 @@
       return urgRank(b.urgency) - urgRank(a.urgency) || confRank(b.confidence) - confRank(a.confidence) || a.host_ms - b.host_ms;
     });
     var raws = rawItems(sess);
+    var historyWindow = sess.history_window;
+    if (historyWindow && historyWindow.truncated) {
+      root.appendChild(h("p", {
+        class: "small muted",
+        text: "Showing the most recent " + (historyWindow.loaded_observations || 0).toLocaleString() +
+          " of " + (historyWindow.total_observations || 0).toLocaleString() +
+          " observations to keep the dashboard responsive. Older records remain stored; use /api/v1/observations?before=<id>&limit=1000 to page backward."
+      }));
+    }
     var topU = "green";
     incs.forEach(function (it) { if (urgRank(it.urgency) > urgRank(topU)) topU = it.urgency; });
     var worth = incs.filter(function (it) { return it.urgency === "orange" || it.urgency === "red"; }).length;
@@ -684,6 +693,9 @@
       h("h1", { class: "section-title", id: "coverage-title", text: "Sensor coverage" }),
       h("span", { class: "section-sub", text: "What was actually listened to, and what was missed" })
     ]));
+    if (cov.window_limited) {
+      root.appendChild(h("p", { class: "small muted", text: "Coverage calculations use the most recent " + (cov.window_observations || 0).toLocaleString() + " observations, not the entire stored history." }));
+    }
 
     var covCols = h("div", { class: "two-col" });
     root.appendChild(covCols);
