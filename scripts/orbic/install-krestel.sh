@@ -89,7 +89,7 @@ BIND_ADDR="$BIND_ADDR"
 
 start_service() {
   procd_open_instance
-  procd_set_param command "$DAEMON" live --input-serial "$SERIAL_DEVICE" --data-dir "$DATA_DIR" --bind "$BIND_ADDR" --web-dir "$WEB_DIR"
+  procd_set_param command "\$DAEMON" live --input-serial "\$SERIAL_DEVICE" --data-dir "\$DATA_DIR" --bind "\$BIND_ADDR" --web-dir "\$WEB_DIR"
   procd_set_param respawn 3600 5 5
   procd_set_param stdout 1
   procd_set_param stderr 1
