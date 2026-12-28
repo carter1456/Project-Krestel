@@ -146,6 +146,18 @@ void emit_heartbeat(uint64_t now) {
   g_sink.emit(ev);
 }
 
+void emit_subghz_unavailable(uint64_t now) {
+  SensorEvent ev;
+  ev.init(kSensorCc1101, g_session, now, nullptr, EventKind::Observation);
+  ev.radio.radio.set("subghz");
+  ev.classification.event_type.set("subghz_sensor_unavailable");
+  ev.classification.urgency = Urgency::Orange;
+  ev.classification.basis = EvidenceBasis::Observed;
+  ev.classification.add_reason("CC1101 identity probe failed; Sub-GHz acquisition is disabled rather than reporting untrusted RSSI data");
+  ev.confidence = Confidence::Low;
+  g_sink.emit(ev);
+}
+
 void emit_boot_manifest(uint64_t now) {
   SensorEvent ev;
   build_lockdown_manifest_event(ev, g_session, now);
@@ -204,6 +216,8 @@ void setup() {
   if (g_cc1101_ready) {
     g_cc1101.enable_edge_capture(true);
     g_sub->start(mono_ms(), g_sink);
+  } else {
+    emit_subghz_unavailable(mono_ms());
   }
   g_ble_scanner.begin(on_ble_adv);
   emit_boot_manifest(mono_ms());
