@@ -171,7 +171,7 @@ if [ "$json" = "1" ]; then
     "$arch" "$(uname -r 2>/dev/null)" \
     "$( [ "$diag" = 1 ] && echo true || echo false )" \
     "$( [ -r /dev/diag ] && echo true || echo false )" \
-    "$diag_holder_state" "$diag_holders" \
+    "$diag_holder_state" \
     "$( [ "$fb" = 1 ] && echo true || echo false )" \
     "$(echo "$serials" | sed 's/ *$//')" "$sqlite_lib" "$init"
 fi
