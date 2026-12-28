@@ -4,7 +4,7 @@ set -eu
 
 INSTALLER="${1:-scripts/orbic/install-krestel.sh}"
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+trap 'rm -rf "$TMP_DIR"' 0 HUP INT TERM
 
 awk '
   /cat > \/etc\/init.d\/kresteld <<PROCD_EOF/ { in_block=1; next }
@@ -24,7 +24,7 @@ awk '
 sh -n "$TMP_DIR/kresteld-procd"
 sh -n "$TMP_DIR/kresteld-sysv"
 
-grep -Fq 'procd_set_param command "$DAEMON" live' "$TMP_DIR/kresteld-procd"
+grep -Fq 'procd_set_param command "\$DAEMON" live' "$TMP_DIR/kresteld-procd"
 grep -Fq 'start-stop-daemon --start' "$TMP_DIR/kresteld-sysv"
 
 echo "generated procd and SysV init scripts: syntax and launch commands valid"
