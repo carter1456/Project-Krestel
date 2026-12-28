@@ -2,7 +2,7 @@
 
 > **Open-source hardware & software specification (v2)** — proposed low-latency, receive-only RF situational-awareness and post-field investigation instrument.
 >
-> **Implementation status (2026-12-28): NOT HARDWARE-VALIDATED.** The BOM, internal USB hub, USB-host role, Wi-Fi monitor adapter, power stack, and native cellular DIAG path are design targets, not a proven assembly. The current daemon consumes NDJSON from replay/serial/PTY/FIFO inputs; it does not yet acquire native `/dev/diag` or Wi-Fi monitor-mode data. ESP32 firmware compiles in CI, but no physical RF or Orbic integration test has passed.
+> **Implementation status (2026-12-28): NOT HARDWARE-VALIDATED.** The BOM, internal USB hub, USB-host role, Wi-Fi monitor adapter, power stack, and native cellular DIAG path are design targets, not a proven assembly. The current daemon consumes NDJSON from replay/serial/PTY/FIFO inputs; it does not yet acquire native `/dev/diag` or Wi-Fi monitor-mode data. ESP32 firmware compiles in CI. CI also builds a statically linked ARMv7 musl daemon candidate and exercises replay/SQLite under QEMU; no physical RF or Orbic integration test has passed.
 
 ## Overview & Design Philosophy
 **Project Krestel** is a proposed all-in-one, pocket-sized multi-spectrum Wireless Intrusion Detection System (WIDS) and RF anomaly sensor built around a rooted **Verizon Orbic Speed (RC400L)** hotspot. It is still in hardware bring-up and software integration; the design below must not be read as proof that the complete device currently works.
