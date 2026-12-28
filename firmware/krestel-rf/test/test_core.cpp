@@ -9,6 +9,16 @@
 #include <string>
 #include <vector>
 
+// The receive-only compile-fail tests invoke the compiler as a subprocess.
+// Keep sensible defaults so the documented standalone host-test command works;
+// CI or a cross-platform harness may override either macro at compile time.
+#ifndef KRESTEL_TEST_CXX
+#define KRESTEL_TEST_CXX "c++"
+#endif
+#ifndef KRESTEL_TEST_INCLUDE
+#define KRESTEL_TEST_INCLUDE "include"
+#endif
+
 #include "krestel/ble_tracker.h"
 #include "krestel/cc1101_rx_guard.h"
 #include "krestel/event_types.h"
