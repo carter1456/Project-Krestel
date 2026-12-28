@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Project Krestel — Orbic RC400L install script.
 #
 # Run on the Orbic (as root) after installing the ARMv7 kresteld binary and
@@ -7,17 +7,18 @@
 # acquisition or configure unsupported device interfaces.
 #
 # Usage:
-#   bash install-krestel.sh [--binary PATH] [--data-dir DIR]
-#       [--device PATH] [--port PORT] [--bind ADDRESS]
+#   sh install-krestel.sh [--binary PATH] [--data-dir DIR]
+#       [--device PATH] [--web-dir DIR] [--port PORT] [--bind ADDRESS]
 #
 # The HTTP API binds to loopback by default. Do not expose it to the hotspot/LAN
 # until authentication and remote-access controls are implemented.
 
-set -euo pipefail
+set -eu
 
 BINARY="/data/local/tmp/kresteld"
 DATA_DIR="/data/krestel"
 SERIAL_DEVICE="/dev/ttyACM0"
+WEB_DIR="/usr/share/krestel/web"
 HTTP_PORT="8080"
 BIND_HOST="127.0.0.1"
 
@@ -26,6 +27,7 @@ while [ $# -gt 0 ]; do
     --binary) [ $# -ge 2 ] || { echo "Missing value for --binary" >&2; exit 2; }; BINARY="$2"; shift 2 ;;
     --data-dir) [ $# -ge 2 ] || { echo "Missing value for --data-dir" >&2; exit 2; }; DATA_DIR="$2"; shift 2 ;;
     --device) [ $# -ge 2 ] || { echo "Missing value for --device" >&2; exit 2; }; SERIAL_DEVICE="$2"; shift 2 ;;
+    --web-dir) [ $# -ge 2 ] || { echo "Missing value for --web-dir" >&2; exit 2; }; WEB_DIR="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || { echo "Missing value for --port" >&2; exit 2; }; HTTP_PORT="$2"; shift 2 ;;
     --bind) [ $# -ge 2 ] || { echo "Missing value for --bind" >&2; exit 2; }; BIND_HOST="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -33,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 
 # Keep generated init-script assignments safe and predictable.
-for value in "$BINARY" "$DATA_DIR" "$SERIAL_DEVICE" "$BIND_HOST"; do
+for value in "$BINARY" "$DATA_DIR" "$SERIAL_DEVICE" "$WEB_DIR" "$BIND_HOST"; do
   case "$value" in
     ""|*[!A-Za-z0-9_./:-]*) echo "Invalid path or bind value: $value" >&2; exit 2 ;;
   esac
@@ -55,6 +57,11 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 if [ ! -x "$BINARY" ]; then
   echo "ERROR: binary not found or not executable: $BINARY" >&2
+  exit 1
+fi
+if [ ! -f "$WEB_DIR/index.html" ]; then
+  echo "ERROR: dashboard index.html not found in --web-dir: $WEB_DIR" >&2
+  echo "Push the web/ directory to /usr/share/krestel/web before installing." >&2
   exit 1
 fi
 
