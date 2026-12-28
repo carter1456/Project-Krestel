@@ -1,9 +1,11 @@
 # Project Krestel: Multi-Spectrum Pocket WIDS & RF Anomaly Sensor
 
-> **Open-source hardware & software specification (v2)** — aggressive, low-latency, receive-only RF situational-awareness & post-field investigation instrument.
+> **Open-source hardware & software specification (v2)** — proposed low-latency, receive-only RF situational-awareness and post-field investigation instrument.
+>
+> **Implementation status (2026-12-28): NOT HARDWARE-VALIDATED.** The BOM, internal USB hub, USB-host role, Wi-Fi monitor adapter, power stack, and native cellular DIAG path are design targets, not a proven assembly. The current daemon consumes NDJSON from replay/serial/PTY/FIFO inputs; it does not yet acquire native `/dev/diag` or Wi-Fi monitor-mode data. ESP32 firmware compiles in CI, but no physical RF or Orbic integration test has passed.
 
 ## Overview & Design Philosophy
-**Project Krestel** is an all-in-one, pocket-sized multi-spectrum Wireless Intrusion Detection System (WIDS) and RF anomaly sensor built around a rooted **Verizon Orbic Speed (RC400L)** hotspot.
+**Project Krestel** is a proposed all-in-one, pocket-sized multi-spectrum Wireless Intrusion Detection System (WIDS) and RF anomaly sensor built around a rooted **Verizon Orbic Speed (RC400L)** hotspot. It is still in hardware bring-up and software integration; the design below must not be read as proof that the complete device currently works.
 
 Project Krestel is intentionally an **aggressive, low-latency RF situational-awareness instrument** rather than a conservative enterprise IDS. Its primary purpose is to identify, surface, and preserve unusual wireless activity quickly during field use. False positives are acceptable when they preserve potentially useful observations, provided alerts are clearly distinguished from confirmed security incidents.
 
@@ -44,15 +46,15 @@ When Confidence reaches **High** or **Confirmed**, the field screen and dashboar
 ---
 
 ## 1. System Architecture & Hardware Bill of Materials (BOM)
-Because the Orbic Speed runs an ARMv7 embedded Linux kernel (`3.18.x`) on a **Qualcomm MDM9207** with **512 MB RAM**, limited internal flash, and a single external USB-C port, maximum sensor coverage uses an internal USB bus splitter and a compact co-processor backpack inside a custom 3D-printed extended backplate.
+The RC400L is a **Qualcomm MDM9207** ARMv7 embedded Linux hotspot with limited memory/storage and a single external USB-C data/charging port. The internal USB bus splitter and co-processor backpack below are a **proposed topology only**. USB-host/OTG operation, VBUS sourcing, and internal USB test-pad locations have not been established on the exact RC400L board/firmware. Do not solder the hub or close the enclosure until those gates pass.
 
 | Subsystem | Hardware Component | Interface & Role |
 | :--- | :--- | :--- |
-| **Core Host & Cellular** | **Orbic Speed RC400L** (Rooted + inactive SIM) | Runs the `kresteld` Rust daemon, acquires `/dev/diag` QMDL cellular logs, manages SQLite WAL metadata + capture ring buffers, drives the 1.4" TFT LCD (`/dev/fb0`), and serves the local post-field dashboard. |
-| **Internal Bus Expander** | **SL2.1A or FE1.1s Micro USB 2.0 Hub** | Taps internal USB `D+/D-` pads behind the USB-C port to split 1 host bus into internal sensor ports. |
-| **Dedicated Wi-Fi Sniffer** | **Bare-PCB MediaTek `MT7601U` or `RT5370` (2.4 GHz only)** — *or* dual-band **`MT7612U` / `MT7610U` (2.4 + 5 GHz)** | Hub Port 1; dedicated **passive Monitor Mode** (`mon0`) capture separate from the internal `QCA6174` management AP radio. **Verify `3.18.x` driver compatibility before soldering.** |
-| **Sub-GHz & BLE Co-Processor** | **ESP32-S3 SuperMini + TI CC1101 Module** | Hub Port 2 (`/dev/ttyACM0`); runs `krestel-rf` firmware for **receive-only** Sub-GHz sweeps and passive BLE GAP advertisement scanning, emitting versioned NDJSON events + heartbeats. |
-| **Power & Thermal Stack** | **3000mAh Li-Ion + Power-MUX / Backfeed Protection + Regulated 5V Boost Rail + optional `aboot` autoboot mod** | Feeds sensors a clean, regulated **5V** rail (never raw battery voltage) and isolates external USB-C charging `VBUS` from internal OTG host power. |
+| **Core Host & Cellular** | **Orbic Speed RC400L** (Rooted + inactive SIM) | Intended host for `kresteld`, SQLite WAL metadata, capture storage, and dashboard. `/dev/diag` is a documented Qualcomm acquisition interface, but Krestel does not yet open or parse it; DIAG ownership is exclusive and setup commonly requires controlled `O_RDWR`/ioctl/log-mask operations. Framebuffer access also remains unverified. |
+| **Internal Bus Expander** | **SL2.1A or FE1.1s Micro USB 2.0 Hub** | Proposed only. Requires proof that the exact RC400L PCB/firmware supports USB host mode, correct role switching, safe VBUS sourcing, and charging isolation. No internal pad location is validated. |
+| **Dedicated Wi-Fi Sniffer** | **Bare-PCB MediaTek `MT7601U` or `RT5370` (2.4 GHz only)** — *or* dual-band **`MT7612U` / `MT7610U` (2.4 + 5 GHz)** | Proposed external adapter. No selected adapter/driver combination has been validated on the RC400L kernel, and Krestel does not yet ingest `mon0`. Monitor mode and channel coverage must be proven before purchase or soldering. |
+| **Sub-GHz & BLE Co-Processor** | **ESP32-S3 SuperMini + TI CC1101 Module** | Proposed sensor. Firmware compiles for ESP32-S3 in CI and is designed for receive-only CC1101 + passive BLE scanning. Physical CC1101 calibration, over-the-air passive-scan verification, USB CDC enumeration, and the Orbic host link remain unvalidated. `/dev/ttyACM*` is conditional on proven USB-host support. |
+| **Power & Thermal Stack** | **3000mAh Li-Ion + Power-MUX / Backfeed Protection + Regulated 5V Boost Rail + optional `aboot` autoboot mod** | Proposed only. No battery, boost converter, VBUS isolation, peak-current, thermal, or runtime measurements exist. Do not connect a battery or charging path until the electrical design is reviewed and bench-tested. |
 
 ### Mandatory Hardware Validation (Before Permanent Fabrication)
 Validate all of the following directly on the **actual Orbic RC400L** unit before designing/closing the final enclosure:
@@ -81,11 +83,12 @@ Validate all of the following directly on the **actual Orbic RC400L** unit befor
 ---
 
 ## 2. Physical Hardware Integration & Wiring
-All add-on modules sit inside a **12 mm deeper 3D-printed rear housing** (replacing the snap-on battery cover) with internal brass standoffs, thermal spacing, and copper-tape RF shielding isolating sensor radios from the Qualcomm modem.
+Proposed enclosure concept only: add-on modules may eventually sit inside a **12 mm deeper 3D-printed rear housing** with internal brass standoffs, thermal spacing, and RF shielding. Do not fabricate the final enclosure until the exact board, antenna, thermal, and power layout is validated.
 
-1. **USB Bus Tap & Power Routing:**
-   * Solder 30 AWG Kynar wire-wrap leads from internal `D+`, `D-`, and `GND` test pads behind the USB-C receptacle to the **SL2.1A / FE1.1s** micro-hub PCB.
-   * Force USB Host (OTG) mode on boot and isolate external charging `VBUS` from internal sensor 5V power via proper power-MUX / backfeed protection.
+1. **USB Bus Tap & Power Routing — HOLD:**
+   * Do not solder to presumed internal `D+`/`D-` pads until the exact board revision and schematic/test-pad locations are identified.
+   * Do not force USB Host (OTG) mode until host capability, role switching, VBUS source behavior, and charging coexistence are demonstrated on the exact unit.
+   * If the RC400L cannot act as a host, redesign the ESP32 transport rather than attempting to force an unsupported USB topology.
 2. **Radio Isolation & Antennas:**
    * **Sub-GHz (CC1101):** Upper-left corner with a compact **433/915 MHz helical coil antenna** (or dual-band flex PCB antenna) wired to SMA/U.FL.
    * **BLE (ESP32-S3):** Ceramic/PCB antenna along the top edge, clear of the battery cell and copper shielding.
@@ -97,18 +100,20 @@ All add-on modules sit inside a **12 mm deeper 3D-printed rear housing** (replac
 Two-layer split designed for low RAM/CPU overhead, clean open-source boundaries, and independent testing:
 
 * **Layer 1 — `krestel-rf` (ESP32-S3, C++ / FreeRTOS or ESP-IDF):** Receive-only RF & passive BLE acquisition with a small serial ring buffer so brief USB hiccups do not drop observations. Emits versioned NDJSON events and periodic heartbeats over `/dev/ttyACM0`. **Explicitly enforces receive-only operation on the CC1101.**
-* **Layer 2 — `kresteld` (Orbic Linux, Rust):** Organized into **four logical stages**:
-  1. **Acquisition:** Reads `/dev/diag` (QMDL), `libpcap` (`mon0`), and `/dev/ttyACM0` (`krestel-rf` NDJSON).
+* **Layer 2 — `kresteld` (Orbic Linux, Rust):** The implemented path currently consumes replay files, stdin, FIFO/PTY, or read-only serial NDJSON. The following native sources are planned, not implemented:
+  1. **Acquisition targets:** Qualcomm `/dev/diag` (exclusive DIAG ownership and controlled logging setup required), Wi-Fi monitor-mode capture (`mon0`, adapter/driver not selected), and ESP32 `/dev/ttyACM*` NDJSON (only if the Orbic USB-host architecture is proven).
+
+  The remaining logical stages are:
   2. **Detection:** Identifies measurable anomalies and protocol deviations without hiding single-indicator observations.
   3. **Classification:** Assigns independent **Urgency** (`Green`/`Yellow`/`Orange`/`Red`) and **Confidence** (`Low`/`Medium`/`High`/`Confirmed`) scores and preserves the contributing measurements.
-  4. **Incident Management:** Correlates related observations across radios using monotonic timestamps, maintains both raw observations and grouped incidents, manages ring-buffered captures, drives `/dev/fb0`, and serves the local investigation dashboard.
+  4. **Incident Management:** Preserves raw observations and groups same-radio observations within the configured time window. Cross-radio events are kept separate unless a validated shared identifier or explicit evidence-based rule links them; time proximity alone is not causal evidence. Ring-buffered captures and dashboard delivery are implemented in the daemon, while `/dev/fb0` output remains unverified.
 
 ### Versioned NDJSON Sensor Event Format
 Every sensor event uses versioned newline-delimited JSON containing:
 * `schema_version` — e.g., `"1.0"`
 * `sensor_id` — e.g., `"cell-diag0"`, `"wifi-mon0"`, `"esp32-ble0"`, `"esp32-cc1101"`
 * `session_id` — active field-walk identifier
-* `monotonic_ms` — monotonic timestamp (**source of truth for cross-radio correlation**)
+* `monotonic_ms` — monotonic timestamp (**source of truth for same-sensor temporal ordering; cross-radio correlation requires independently validated clock alignment and shared evidence**)
 * `wall_time` — ISO-8601 UTC wall-clock timestamp when available (**human-readable records**)
 * `radio_context` — frequency, band, Wi-Fi channel/dwell context, or cellular RAT
 * `measurements` — measured signal characteristics (RSSI, noise floor, SNR, burst duration, rate, etc.)
