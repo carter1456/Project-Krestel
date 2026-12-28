@@ -4,7 +4,20 @@ Status: **NOT HARDWARE-VALIDATED**. This document defines the evidence required 
 
 Do not solder the permanent assembly, close the enclosure, enable irreversible ESP32 eFuses, or describe a radio path as operational until its relevant gate below has passed and the results are recorded.
 
-## 1. Record the exact test article
+## 1. Known RC400L interfaces and unresolved topology
+
+Research has established several concrete facts that should guide the design:
+
+- The RC400L is based on the Qualcomm MDM9207 and is an ARMv7 Linux hotspot. Its user guide lists 512 MB RAM, 256 MB flash, and a USB-C charging/data port. Confirm the installed firmware and ABI on the actual unit before building a daemon binary.
+- EFF Rayhunter documents the RC400L as a supported device and describes Qualcomm diagnostic access through `/dev/diag`. This makes native cellular DIAG acquisition a real integration path to investigate, not a hypothetical interface.
+- Kismet's measured USB layout for an RC400L connected to an external Linux host identifies USB interface 2 as DIAG and interface 3 as AT for USB ID `05c6:f622`. That mapping describes the modem when it is attached to an external host; it must not be confused with device-local paths on the Orbic.
+- The DIAG interface is exclusive: only one client can own it at a time. Check whether Rayhunter, a vendor service, or another process already holds `/dev/diag` before designing a concurrent Krestel reader. Do not kill or replace an existing consumer without an explicit operator choice.
+- EFF's RC400L documentation identifies the Wi-Fi radio as Qualcomm QCA6174 and describes Wi-Fi client mode. This does not prove monitor-mode access from the stock kernel/firmware; a dedicated external adapter still needs driver and monitor-mode validation.
+- The RC400L USB-C port is documented for charging/data and is used as a USB peripheral for host-side management/ADB. USB host/OTG operation on the exact RC400L PCB and firmware has not been established. Therefore, the proposed internal USB hub and ESP32 `/dev/ttyACM0` path are **architecture-blocked pending proof of host role, VBUS sourcing, and enumeration**. Do not solder the hub into the permanent assembly until that gate passes.
+
+The next software integration targets should be: (1) determine whether `/dev/diag` is available and safely shareable (normally exclusive), (2) add a dedicated Qualcomm DIAG acquisition/parser path with fixture-based tests, (3) identify a proven ESP32 transport to the Orbic (USB host only if confirmed, otherwise a separately validated UART or authenticated network bridge), and (4) verify QCA6174/external Wi-Fi monitor support independently.
+
+## 2. Record the exact test article
 
 For every test run, record:
 
@@ -29,7 +42,7 @@ A result applies only to the recorded hardware and software combination. Do not 
 | Runtime compatibility | Binary starts on the actual Orbic firmware, finds the expected SQLite shared library, creates the data layout, and survives reboot. | uname -a, file / readelf output, startup logs, reboot test. |
 | Installer | Syntax and static checks pass; install, upgrade, stop, start, status, and uninstall/recovery procedures are exercised on a disposable test installation. | Command transcript and resulting filesystem/service state. |
 
-A target compile is necessary but does not prove that a binary can execute on the Orbic. Confirm the actual CPU ABI, libc (for example, glibc versus Android/Bionic), dynamic linker, and SQLite availability before selecting a Rust target.
+A target compile is necessary but does not prove that a binary can execute on the Orbic. Existing RC400L community tooling identifies an ARMv7 hard-float musl target (`armv7-unknown-linux-musleabihf`) for at least one firmware family, but this must be confirmed against the exact unit with `uname -m`, `file`, `readelf`, and the dynamic linker before selecting a target. The daemon currently links SQLite through FFI, so confirm whether the Orbic has a compatible `libsqlite3` or build/link SQLite statically. Do not assume glibc or Bionic.
 
 ## 3. ESP32-S3 and CC1101 bench gates
 
@@ -75,9 +88,9 @@ A compile-time setting is not sufficient evidence that the radio emitted no acti
 - Confirm sensor boot IDs / monotonic clock resets are represented as new clock segments; do not correlate unrelated clock epochs.
 - Record actual USB throughput, event loss, line latency, and sensor queue overflow during a sustained run.
 
-### Cellular and Wi-Fi are separate acquisition projects
+### Cellular DIAG and Wi-Fi are distinct acquisition projects
 
-The current installer / serial path must not be represented as native cellular or Wi-Fi acquisition. Before either radio is called operational, it needs:
+The RC400L has a documented Qualcomm DIAG path (`/dev/diag`) and a QCA6174 Wi-Fi radio, but Krestel does not yet implement or validate those acquisition paths. The current installer / serial path must not be represented as native cellular or Wi-Fi acquisition. Before either radio is called operational, it needs:
 
 1. A verified supported interface on the actual Orbic firmware and kernel.
 2. A documented, read-only acquisition method and permissions.
@@ -86,7 +99,7 @@ The current installer / serial path must not be represented as native cellular o
 5. A hardware test with known signals and independently checked observations.
 6. A statement of what the interface cannot observe.
 
-Do not infer cellular diagnostic access from the presence of a Qualcomm modem or infer monitor-mode support from a Wi-Fi chipset name.
+Do not infer that the DIAG stream is already parsed by Krestel merely because `/dev/diag` exists. Do not infer monitor-mode support from a Wi-Fi chipset name.
 
 ## 5. Daemon, API, storage, and long-run gates
 
@@ -127,3 +140,19 @@ Until then, use the precise labels:
 - **Field-validated** — the complete assembly passed a documented field trial.
 
 Never promote a feature to a higher status based only on a lower status.
+
+
+## 8. External references used for the current hardware assumptions
+
+These references inform the design but do not replace testing the exact hardware revision:
+
+- Orbic RC400L user guide / specifications (MDM9207, 512 MB RAM, 256 MB flash, USB-C charging/data): https://manualzz.com/doc/55313555/verizon-orbic-speed-mobile-hotspot-user-guide
+- EFF Rayhunter RC400L device notes (QCA6174 Wi-Fi radio and supported RC400L platform): https://efforg.github.io/rayhunter/orbic.html
+- EFF Rayhunter supported-device notes (Qualcomm `/dev/diag` interface): https://github.com/EFForg/rayhunter/blob/main/doc/supported-devices.md
+- Kismet Qualcomm DIAG source documentation (DIAG stream, data types, exclusive client behavior): https://kismetwireless.net/docs/readme/datasources/cell-diag/
+- Kismet USB modem interface map (RC400L USB ID `05c6:f622`, interface 2 DIAG, interface 3 AT when connected to an external host): https://kismetwireless.net/docs/readme/datasources/cell-usb/
+- Espressif ESP32-S3 datasheet (ESP32-S3FH4R2 has 4 MB in-package flash and 2 MB QSPI PSRAM): https://documentation.espressif.com/esp32_s3_datasheet_en.pdf
+- PlatformIO partition-table override documentation: https://docs.platformio.org/page/platforms/espressif32.html
+- Texas Instruments CC1101 datasheet (PARTNUM reset value 0x00, VERSION reset value 0x14, status register definitions): https://www.ti.com/lit/ds/symlink/cc1101.pdf
+
+The Kismet USB interface numbers describe the RC400L when it is enumerated by an external USB host. They are not names for device-local Linux nodes and must not be copied into the Orbic daemon configuration without inspecting the actual unit.
