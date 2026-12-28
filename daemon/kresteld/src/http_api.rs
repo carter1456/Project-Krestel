@@ -212,9 +212,13 @@ pub fn health_payload(db: &Db, data_dir: &Path) -> Json {
 }
 
 pub fn alerts_payload(db: &Db) -> Json {
-    let rows = db
-        .query("SELECT id, observation_id, host_ms, urgency, confidence, headline, profile, delivered, suppressed_reason, action_json FROM alerts ORDER BY id", &[])
+    let mut rows = db
+        .query(
+            "SELECT id, observation_id, host_ms, urgency, confidence, headline, profile, delivered, suppressed_reason, action_json FROM alerts ORDER BY id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_ALERT_LIMIT)],
+        )
         .unwrap_or_default();
+    rows.reverse();
     let mut out = Vec::new();
     for r in rows {
         let action = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Null);
@@ -637,12 +641,13 @@ fn incidents_json(db: &Db) -> Vec<Json> {
 /// that snapshot so a live ingest running concurrently can never produce an index
 /// past the end of the events array.
 fn incidents_json_for(db: &Db, order: Option<&[i64]>) -> Vec<Json> {
-    let inc_rows = db
+    let mut inc_rows = db
         .query(
-            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms, id",
-            &[],
+            "SELECT id, session_id, start_host_ms, end_host_ms, urgency, confidence, event_type, headline, radios_json, reasons_json, observation_count FROM incidents ORDER BY start_host_ms DESC, id DESC LIMIT ?1",
+            &[Value::Int(DASHBOARD_INCIDENT_LIMIT)],
         )
         .unwrap_or_default();
+    inc_rows.reverse();
     let mut incidents = Vec::new();
     for r in inc_rows {
         let id = r[0].as_i64().unwrap_or(0);
@@ -666,6 +671,11 @@ fn incidents_json_for(db: &Db, order: Option<&[i64]>) -> Vec<Json> {
                     .unwrap_or(0);
                 indexes.push(Json::int(pos));
             }
+        }
+        // When building the dashboard's bounded event window, omit incidents
+        // whose observations all predate that window instead of showing empty links.
+        if order.is_some() && indexes.is_empty() {
+            continue;
         }
         let radios = r[8].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
         let reasons = r[9].as_str().and_then(|s| Json::parse(s).ok()).unwrap_or(Json::Arr(vec![]));
