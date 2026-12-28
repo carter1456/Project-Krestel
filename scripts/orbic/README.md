@@ -5,7 +5,8 @@ These scripts prepare a rooted **Verizon Orbic Speed RC400L** for Project Kreste
 | File | Purpose |
 | :--- | :--- |
 | `probe-rc400l.sh` | Read-only inventory of CPU/userspace, DIAG ownership, USB role, serial devices, Wi-Fi monitor support, SQLite, and dynamic linkers. |
-| `build-armv7.sh` | Checks for a Rust ARMv7 target and matching linker, then builds the daemon. |
+| `build-armv7.sh` | Checks for a Rust ARMv7 target and matching linker, then builds the daemon against a matching SQLite library. |
+| `ci-build-armv7-musl.sh` | CI-only reproducible ARMv7 musl candidate build with a SHA3-verified, statically linked SQLite amalgamation. |
 | `install-krestel.sh` | POSIX-shell installer for the daemon, dashboard, init service, and boot registration. |
 | `kresteld.init` | Alternative start/stop/restart/status wrapper for manual installations. |
 
@@ -51,6 +52,8 @@ Do not assume that every RC400L firmware image uses the same libc. Select the Ru
 - Never pair a musl Rust target with a glibc linker.
 
 The daemon uses SQLite FFI via `#[link(name = "sqlite3")]`. The cross-link step therefore needs an ARMv7 SQLite development library compatible with the selected libc. The probe lists common on-device SQLite libraries and dynamic linkers. A host x86_64 SQLite library cannot satisfy the ARMv7 link.
+
+CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked SQLite 3.55.0 amalgamation and uploads it as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link problems and avoids depending on the device's SQLite shared-library version. Download that artifact from the successful GitHub Actions run if the on-device probe confirms a compatible musl userspace.
 
 After building, retain the target triple, linker version, `file` / `readelf` output, and binary hash. A successful cross-build still does not prove the binary executes on the Orbic.
 

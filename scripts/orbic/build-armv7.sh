@@ -6,9 +6,9 @@
 #
 # Target SoC: Qualcomm MDM9207, ARMv7, Linux 3.18.x. Prefer a musl build
 # (armv7-unknown-linux-musleabihf) only when the exact device userspace is musl.
-# SQLite uses #[link(name = "sqlite3")]; cross-linking requires a matching ARMv7
-# SQLite development library. A static musl build needs an ARMv7 musl libsqlite3.a.
-# This script does not support a KRESTELD_SQLITE_LIB override.
+# SQLite linking defaults to the versioned runtime library libsqlite3.so.0.
+# For a bundled archive, set KRESTELD_SQLITE_LINK_KIND=static,
+# KRESTELD_SQLITE_LIB=sqlite3, and KRESTELD_SQLITE_LIB_DIR=/path/to/armv7/lib.
 
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +33,7 @@ fi
 installed="$(echo "$installed" | xargs 2>/dev/null || true)"
 echo "installed Rust targets: ${installed:-none}"
 
-for t in arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc arm-linux-gnueabihf-gcc musl-gcc; do
+for t in armv7-unknown-linux-musleabihf-gcc arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc armv7-unknown-linux-gnueabihf-gcc arm-linux-gnueabihf-gcc musl-gcc; do
   if command -v "$t" >/dev/null 2>&1; then echo "linker $t: present"; else echo "linker $t: missing"; fi
 done
 
@@ -42,14 +42,19 @@ linker=""
 if echo " $installed " | grep -q ' armv7-unknown-linux-musleabihf '; then
   # A musl Rust target must never be paired with a glibc cross-linker. That
   # mismatch can produce misleading link failures or the wrong runtime ABI.
-  for t in arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc; do
+  for t in armv7-unknown-linux-musleabihf-gcc arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc; do
     command -v "$t" >/dev/null 2>&1 && { linker="$t"; break; }
   done
   [ -n "$linker" ] && target="armv7-unknown-linux-musleabihf"
 fi
-if [ -z "$target" ] && echo " $installed " | grep -q ' armv7-unknown-linux-gnueabihf ' && command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
-  target="armv7-unknown-linux-gnueabihf"
-  linker="arm-linux-gnueabihf-gcc"
+if [ -z "$target" ] && echo " $installed " | grep -q ' armv7-unknown-linux-gnueabihf '; then
+  for t in armv7-unknown-linux-gnueabihf-gcc arm-linux-gnueabihf-gcc; do
+    if command -v "$t" >/dev/null 2>&1; then
+      target="armv7-unknown-linux-gnueabihf"
+      linker="$t"
+      break
+    fi
+  done
 fi
 
 if [ -z "$target" ]; then
@@ -61,7 +66,7 @@ Missing: an ARMv7 Rust standard library target and/or an ARMv7 C linker.
 To prepare a build machine:
   # Install rustup, then the Rust target matching the probed userspace:
   rustup target add armv7-unknown-linux-musleabihf
-  # Also install a matching ARMv7 musl cross-toolchain (arm-linux-musleabihf-gcc)
+  # Also install a matching ARMv7 musl cross-toolchain (for example, armv7-unknown-linux-musleabihf-gcc)
   # and its ARMv7 musl SQLite development library.
   # Do NOT pair the musl Rust target with gcc-arm-linux-gnueabihf.
   #
@@ -73,13 +78,57 @@ To prepare a build machine:
 Then re-run this script. The RC400L kernel is 3.18.x; a musl build avoids
 C library version mismatches. SQLite must be available as a compatible ARMv7 library at link time. For a
 musl/static build, provide an ARMv7 musl-compatible libsqlite3.a; for a
-glibc build, use a matching ARMv7 libsqlite3.so or .a. The current daemon
-uses #[link(name = "sqlite3")]; KRESTELD_SQLITE_LIB is not a supported setting.
+glibc build, use a matching ARMv7 libsqlite3.so or .a. The daemon supports KRESTELD_SQLITE_LINK_KIND=dylib|static, KRESTELD_SQLITE_LIB,
+and KRESTELD_SQLITE_LIB_DIR. The default is the versioned dynamic library
+libsqlite3.so.0.
 EOF
   exit 3
 fi
 
+SQLITE_LINK_KIND="${KRESTELD_SQLITE_LINK_KIND:-dylib}"
+SQLITE_LIB="${KRESTELD_SQLITE_LIB:-libsqlite3.so.0}"
+SQLITE_LIB_DIR="${KRESTELD_SQLITE_LIB_DIR:-}"
+if [ -n "$SQLITE_LIB_DIR" ]; then
+  if [ ! -d "$SQLITE_LIB_DIR" ]; then
+    echo "ERROR: KRESTELD_SQLITE_LIB_DIR does not exist: $SQLITE_LIB_DIR" >&2
+    exit 4
+  fi
+  SQLITE_LIB_DIR="$(cd "$SQLITE_LIB_DIR" && pwd)"
+  export KRESTELD_SQLITE_LIB_DIR="$SQLITE_LIB_DIR"
+fi
+case "$SQLITE_LINK_KIND" in
+  static)
+    [ "$SQLITE_LIB" = "libsqlite3.so.0" ] && SQLITE_LIB="sqlite3"
+    SQLITE_FILE="lib${SQLITE_LIB}.a"
+    ;;
+  dylib)
+    if [ "$SQLITE_LIB" = "sqlite3" ]; then
+      SQLITE_FILE="libsqlite3.so"
+    else
+      SQLITE_FILE="$SQLITE_LIB"
+    fi
+    ;;
+  *)
+    echo "ERROR: KRESTELD_SQLITE_LINK_KIND must be dylib or static." >&2
+    exit 4
+    ;;
+esac
+
+if [ -n "$SQLITE_LIB_DIR" ]; then
+  SQLITE_PATH="$SQLITE_LIB_DIR/$SQLITE_FILE"
+else
+  SQLITE_PATH="$("$linker" -print-file-name="$SQLITE_FILE")"
+fi
+if [ ! -f "$SQLITE_PATH" ]; then
+  echo "ERROR: matching ARMv7 SQLite library not found: $SQLITE_FILE" >&2
+  echo "Set KRESTELD_SQLITE_LIB_DIR to the target library directory or install it in the cross sysroot." >&2
+  exit 4
+fi
+
+export KRESTELD_SQLITE_LINK_KIND="$SQLITE_LINK_KIND"
+export KRESTELD_SQLITE_LIB="$SQLITE_LIB"
 echo "selected target: $target (linker $linker)"
+echo "SQLite link mode: $SQLITE_LINK_KIND ($SQLITE_PATH)"
 [ "$check_only" = "1" ] && exit 0
 cd "$crate" || exit 1
 var="CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER"
