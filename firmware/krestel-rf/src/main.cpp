@@ -53,6 +53,7 @@ SubGhzConfig g_sub_cfg;
 BleConfig g_ble_cfg;
 SubGhzDetector* g_sub = nullptr;
 BleTracker* g_ble = nullptr;
+bool g_cc1101_ready = false;
 
 char g_session[kSessionIdLen];
 uint64_t g_last_hb_ms = 0;
@@ -89,6 +90,13 @@ bool pop_ble(uint64_t& t, BleAdvertisement& adv) {
   return ok;
 }
 
+uint32_t ble_queue_dropped() {
+  portENTER_CRITICAL(&g_bleq.mux);
+  const uint32_t dropped = g_bleq.dropped;
+  portEXIT_CRITICAL(&g_bleq.mux);
+  return dropped;
+}
+
 void emit_heartbeat(uint64_t now) {
   SensorEvent ev;
   // No wall clock source on the ESP32-S3 until kresteld syncs time => null.
@@ -107,19 +115,31 @@ void emit_heartbeat(uint64_t now) {
   ev.set_bool("cc1101_present", g_cc1101.present());
   ev.set_uint("cc1101_rejected_spi_ops", g_cc1101.rejected_spi_ops());
   ev.set_str("cc1101_status", g_cc1101.present() ? "ok" : "missing");
-  ev.set_str("active_band", kSubGhzBandName[g_sub->current_band()]);
-  ev.set_float("active_frequency_mhz", kSubGhzFreqMhz[g_sub->current_band()], 2);
-  ev.set_bool("retune_pending", g_sub->retune_pending());
-  ev.set_uint("sweep_cycle", g_sub->sweep_cycle());
-  ev.set_bool("sequential_sweep", true);
-  ev.set_bool("simultaneous_reception", false);
-  ev.set_float("noise_floor_dbm", g_sub->noise_floor_dbm(g_sub->current_band()), 1);
-  ev.set_uint("subghz_bursts_total", g_sub->bursts_total());
+  if (g_cc1101_ready) {
+    const uint8_t band = g_sub->current_band();
+    ev.set_str("active_band", kSubGhzBandName[band]);
+    ev.set_float("active_frequency_mhz", kSubGhzFreqMhz[band], 2);
+    ev.set_bool("retune_pending", g_sub->retune_pending());
+    ev.set_uint("sweep_cycle", g_sub->sweep_cycle());
+    ev.set_bool("sequential_sweep", true);
+    ev.set_bool("simultaneous_reception", false);
+    ev.set_float("noise_floor_dbm", g_sub->noise_floor_dbm(band), 1);
+    ev.set_uint("subghz_bursts_total", g_sub->bursts_total());
+  } else {
+    ev.set_str("active_band", "unavailable");
+    ev.set_null("active_frequency_mhz");
+    ev.set_bool("retune_pending", false);
+    ev.set_uint("sweep_cycle", 0);
+    ev.set_bool("sequential_sweep", false);
+    ev.set_bool("simultaneous_reception", false);
+    ev.set_null("noise_floor_dbm");
+    ev.set_uint("subghz_bursts_total", 0);
+  }
   ev.set_str("ble_status", g_ble_scanner.running() ? "ok" : "stopped");
   ev.set_bool("ble_passive_scan", true);
   ev.set_uint("ble_advertisements", g_ble->total_advertisements());
   ev.set_uint("ble_tracked", g_ble->tracked_count());
-  ev.set_uint("ble_queue_dropped", g_bleq.dropped);
+  ev.set_uint("ble_queue_dropped", ble_queue_dropped());
   ev.set_bool("receive_only", true);
   const LockdownCounters counters{g_cc1101.lock_violation_count(), g_inbound_ignored};
   add_lockdown_fields(ev, &counters);
@@ -180,32 +200,38 @@ void setup() {
   g_sub = &sub;
   g_ble = &ble;
 
-  g_cc1101.begin();
-  g_cc1101.enable_edge_capture(true);
+  g_cc1101_ready = g_cc1101.begin();
+  if (g_cc1101_ready) {
+    g_cc1101.enable_edge_capture(true);
+    g_sub->start(mono_ms(), g_sink);
+  }
   g_ble_scanner.begin(on_ble_adv);
-
-  g_sub->start(mono_ms(), g_sink);
   emit_boot_manifest(mono_ms());
 }
 
 void loop() {
   const uint64_t now = mono_ms();
 
-  // Sequential sweep handshake.
-  if (g_sub->retune_pending()) {
-    g_cc1101.tune(g_sub->requested_band());
-    g_sub->confirm_tuned(mono_ms(), g_sink);
-  }
-  g_sub->tick(now, g_sink);
+  // Do not run the Sub-GHz detector against an absent CC1101. A floating
+  // MISO line can return plausible-looking RSSI bytes and create false events.
+  if (g_cc1101_ready) {
+    // Sequential sweep handshake.
+    if (g_sub->retune_pending()) {
+      if (g_cc1101.tune(g_sub->requested_band())) {
+        g_sub->confirm_tuned(mono_ms(), g_sink);
+      }
+    }
+    g_sub->tick(now, g_sink);
 
-  const uint64_t us = static_cast<uint64_t>(esp_timer_get_time());
-  if (us - g_last_rssi_us >= kRssiSamplePeriodUs) {
-    g_last_rssi_us = us;
-    uint16_t pulses[64];
-    const size_t np = g_cc1101.take_pulses(pulses, 64);
-    const uint32_t fp = subghz_timing_fingerprint(pulses, np);
-    const Modulation mod = np >= 2 ? Modulation::Ook : Modulation::Unknown;
-    g_sub->on_rssi(now, g_cc1101.read_rssi_dbm(), mod, fp, g_sink);
+    const uint64_t us = static_cast<uint64_t>(esp_timer_get_time());
+    if (us - g_last_rssi_us >= kRssiSamplePeriodUs) {
+      g_last_rssi_us = us;
+      uint16_t pulses[64];
+      const size_t np = g_cc1101.take_pulses(pulses, 64);
+      const uint32_t fp = subghz_timing_fingerprint(pulses, np);
+      const Modulation mod = np >= 2 ? Modulation::Ook : Modulation::Unknown;
+      g_sub->on_rssi(now, g_cc1101.read_rssi_dbm(), mod, fp, g_sink);
+    }
   }
 
   uint64_t t;
