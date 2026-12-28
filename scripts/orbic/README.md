@@ -47,13 +47,12 @@ scripts/orbic/build-armv7.sh --check
 
 Do not assume that every RC400L firmware image uses the same libc. Select the Rust target and cross-linker that match the probe output:
 
-- For a musl userspace, use `armv7-unknown-linux-musleabihf` with an ARMv7 **musl** cross-linker such as `arm-linux-musleabihf-gcc`.
-- Only if the probe proves a glibc userspace, use `armv7-unknown-linux-gnueabihf` with `arm-linux-gnueabihf-gcc`.
-- Never pair a musl Rust target with a glibc linker.
+- For a self-contained build, use `armv7-unknown-linux-musleabihf` with a matching ARMv7 musl cross-linker. The resulting statically linked musl binary does not require musl to be installed on the device; it still requires a compatible ARMv7 hard-float CPU ABI and Linux kernel.
+- For a dynamically linked build, match the exact device libc: musl uses `armv7-unknown-linux-musleabihf`; glibc uses `armv7-unknown-linux-gnueabihf`. Never pair a musl Rust target with a glibc linker.
 
 The daemon uses SQLite FFI via `#[link(name = "sqlite3")]`. The cross-link step therefore needs an ARMv7 SQLite development library compatible with the selected libc. The probe lists common on-device SQLite libraries and dynamic linkers. A host x86_64 SQLite library cannot satisfy the ARMv7 link.
 
-CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked SQLite 3.55.0 amalgamation and uploads it as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link problems and avoids depending on the device's SQLite shared-library version. Download that artifact from the successful GitHub Actions run if the on-device probe confirms a compatible musl userspace.
+CI also builds an `armv7-unknown-linux-musleabihf` candidate with a statically linked musl runtime and SQLite 3.55.0 amalgamation, then executes the daemon's replay path under QEMU on a Cortex-A7 CPU model and verifies that SQLite creates its database. The binary is uploaded as `kresteld-armv7-musl-candidate`. This catches 32-bit ARM compile/link and basic runtime/storage problems without depending on the device's libc or SQLite shared-library version. It is still not proof of RC400L execution, USB access, or hardware compatibility.
 
 After building, retain the target triple, linker version, `file` / `readelf` output, and binary hash. A successful cross-build still does not prove the binary executes on the Orbic.
 
