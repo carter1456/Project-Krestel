@@ -3,7 +3,7 @@
 use kresteld::acquisition::{parse_event_line, Acquisition, Acquired, Confidence, Urgency, DEFAULT_MAX_LINE_BYTES};
 use kresteld::alerts::{base_pattern, AlertConfig, AlertEngine, AlertInput, Profile, StepKind};
 use kresteld::classification::headline;
-use kresteld::detection::{detect, family_for, Family};
+use kresteld::detection::{detect, family_for, Family, LockReport, lock_report};
 use kresteld::http_api::{route, CSP};
 use kresteld::incidents::{Correlator, Member};
 use kresteld::json::Json;
@@ -131,6 +131,41 @@ fn blunt_headlines_follow_confidence_not_urgency() {
     assert_eq!(headline(Family::Stingray, "cell_identity_request_imsi", Confidence::Low, &ev), "Odd cell tower ID request");
     let green_confirmed = headline(Family::Stingray, "cell_imsi_catcher_correlated", Confidence::Confirmed, &ev);
     assert_eq!(green_confirmed, "Stingray detected");
+}
+
+
+#[test]
+fn receive_only_lock_report_requires_every_safe_field() {
+    let make_event = |measurements: &str| {
+        let line = format!(
+            r#"{{"schema_version":"1.0","sensor_id":"krestel-rf","session_id":"s","monotonic_ms":10,"wall_time":null,"event_kind":"heartbeat","radio_context":{{"radio":"status"}},"measurements":{},"classification":{{"event_type":"heartbeat","urgency":"green","observed_vs_inferred":"observed","reasons":[]}},"confidence":"high"}}"#,
+            measurements
+        );
+        parse_event_line(&line).unwrap()
+    };
+
+    let complete = make_event(r#"{"rx_lock":true,"serial_rx_disabled":true,"ble_active_scan":false,"subghz_tx_compiled":false}"#);
+    assert_eq!(lock_report(&complete), LockReport::Locked);
+    assert!(!detect(&complete, 10).alertable);
+
+    let partial = make_event(r#"{"rx_lock":true}"#);
+    assert!(matches!(lock_report(&partial), LockReport::Incomplete(_)));
+    let partial_detection = detect(&partial, 10);
+    assert!(partial_detection.alertable, "incomplete lock status must not be suppressed as a routine heartbeat");
+    assert_eq!(partial_detection.urgency, Urgency::Orange);
+    assert!(!partial_detection.routine);
+
+    let unsafe_report = make_event(r#"{"rx_lock":false,"serial_rx_disabled":true,"ble_active_scan":false,"subghz_tx_compiled":false}"#);
+    assert!(matches!(lock_report(&unsafe_report), LockReport::Unlocked(_)));
+    assert!(detect(&unsafe_report, 10).alertable);
+
+    let malformed = make_event(r#"{"rx_lock":"true","serial_rx_disabled":true,"ble_active_scan":false,"subghz_tx_compiled":false}"#);
+    assert!(matches!(lock_report(&malformed), LockReport::Incomplete(_)));
+    assert!(detect(&malformed, 10).alertable);
+
+    let absent = make_event("{}");
+    assert_eq!(lock_report(&absent), LockReport::NotReported);
+    assert!(detect(&absent, 10).alertable);
 }
 
 fn member(id: i64, t: u64, radio: &str, urg: Urgency, conf: Confidence, family: Family, et: &str, headline: &str) -> Member {

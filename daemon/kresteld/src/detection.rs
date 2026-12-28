@@ -113,6 +113,7 @@ pub fn family_for(ev: &Event) -> Family {
 pub enum LockReport {
     Locked,
     Unlocked(String),
+    Incomplete(String),
     NotReported,
 }
 
@@ -121,31 +122,37 @@ pub fn lock_report(ev: &Event) -> LockReport {
         Some(m) => m,
         None => return LockReport::NotReported,
     };
-    let rx_lock = m.get("rx_lock").and_then(|v| v.as_bool());
-    let serial = m.get("serial_rx_disabled").and_then(|v| v.as_bool());
-    let ble_active = m.get("ble_active_scan").and_then(|v| v.as_bool());
-    let subghz_tx = m.get("subghz_tx_compiled").and_then(|v| v.as_bool());
-    if rx_lock.is_none() && serial.is_none() && ble_active.is_none() && subghz_tx.is_none() {
+
+    let fields = [
+        ("rx_lock", true),
+        ("serial_rx_disabled", true),
+        ("ble_active_scan", false),
+        ("subghz_tx_compiled", false),
+    ];
+    let present = fields.iter().filter(|(key, _)| m.get(key).is_some()).count();
+    if present == 0 {
         return LockReport::NotReported;
     }
-    let mut bad = Vec::new();
-    if rx_lock == Some(false) {
-        bad.push("rx_lock=false");
+
+    let mut unsafe_fields = Vec::new();
+    let mut missing_or_invalid = Vec::new();
+    for (key, expected) in fields {
+        match m.get(key).and_then(|value| value.as_bool()) {
+            Some(actual) if actual == expected => {}
+            Some(_) => unsafe_fields.push(format!("{}={}", key, !expected)),
+            None if m.get(key).is_none() => missing_or_invalid.push(format!("{} missing", key)),
+            None => missing_or_invalid.push(format!("{} is not a boolean", key)),
+        }
     }
-    if serial == Some(false) {
-        bad.push("serial_rx_disabled=false");
+
+    // Explicit unsafe values are actionable even if the report is also incomplete.
+    if !unsafe_fields.is_empty() {
+        return LockReport::Unlocked(unsafe_fields.join(", "));
     }
-    if ble_active == Some(true) {
-        bad.push("ble_active_scan=true");
+    if !missing_or_invalid.is_empty() {
+        return LockReport::Incomplete(missing_or_invalid.join(", "));
     }
-    if subghz_tx == Some(true) {
-        bad.push("subghz_tx_compiled=true");
-    }
-    if bad.is_empty() {
-        LockReport::Locked
-    } else {
-        LockReport::Unlocked(bad.join(", "))
-    }
+    LockReport::Locked
 }
 
 fn is_433(ev: &Event) -> bool {
@@ -180,7 +187,13 @@ pub fn detect(ev: &Event, host_ms: u64) -> Detection {
         other => d.notes.push(format!("unrecognized sensor_id '{}'; kept as generic observation", other)),
     }
 
-    if matches!(ev.event_kind.as_str(), "heartbeat" | "coverage" | "gap") && ev.event_type != "rx_lock_violation" {
+    let degraded_rf_status = ev.sensor_id == "krestel-rf"
+        && (ev.event_kind == "heartbeat" || ev.event_type == "rx_lock_manifest")
+        && !matches!(lock_report(ev), LockReport::Locked);
+    if matches!(ev.event_kind.as_str(), "heartbeat" | "coverage" | "gap")
+        && ev.event_type != "rx_lock_violation"
+        && !degraded_rf_status
+    {
         d.alertable = false;
         d.routine = true;
     }
@@ -278,8 +291,17 @@ fn detect_rf_status(ev: &Event, d: &mut Detection) {
                 d.alertable = true;
                 d.routine = false;
             }
+            LockReport::Incomplete(why) => {
+                d.notes.push(format!("sensor lock report is incomplete or malformed ({}); receive-only state cannot be verified", why));
+                d.urgency = d.urgency.max(Urgency::Orange);
+                d.alertable = true;
+                d.routine = false;
+            }
             LockReport::NotReported => {
-                d.notes.push("sensor heartbeat did not include receive-only lock fields".into());
+                d.notes.push("sensor heartbeat did not include receive-only lock fields; receive-only state cannot be verified".into());
+                d.urgency = d.urgency.max(Urgency::Orange);
+                d.alertable = true;
+                d.routine = false;
             }
         }
     }
