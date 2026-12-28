@@ -1,6 +1,7 @@
 #!/bin/sh
-# Project Krestel — kresteld service wrapper for non-systemd embedded Linux
-# (BusyBox init / sysvinit / procd-style start scripts on the Orbic RC400L).
+# Project Krestel — kresteld service wrapper for BusyBox init / sysvinit.
+# For procd-based RC400L firmware, use install-krestel.sh, which generates
+# the required /etc/rc.common service script.
 #
 #   /etc/init.d/kresteld start|stop|restart|status
 #
