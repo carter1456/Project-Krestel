@@ -155,55 +155,56 @@ chmod +x /etc/init.d/kresteld
 
 echo "Init script installed at /etc/init.d/kresteld"
 
-if ! command -v start-stop-daemon >/dev/null 2>&1; then
-  echo "ERROR: start-stop-daemon is required by the generated init script" >&2
-  exit 1
-fi
-
 BOOT_REGISTRATION="not configured"
-if command -v update-rc.d >/dev/null 2>&1; then
-  if update-rc.d kresteld defaults; then
-    BOOT_REGISTRATION="registered with update-rc.d"
+if [ "$INIT_KIND" = "procd" ]; then
+  if /etc/init.d/kresteld enable; then
+    BOOT_REGISTRATION="enabled with procd"
   fi
-fi
+else
+  if command -v update-rc.d >/dev/null 2>&1; then
+    if update-rc.d kresteld defaults; then
+      BOOT_REGISTRATION="registered with update-rc.d"
+    fi
+  fi
 
-# Some RC400L firmware images do not ship update-rc.d. Use existing SysV
-# runlevel directories without modifying vendor init scripts.
-if [ "$BOOT_REGISTRATION" = "not configured" ]; then
-  RUNLEVEL_LINKS=0
-  for runlevel in 2 3 4 5; do
-    for dir in "/etc/rc${runlevel}.d" "/etc/rc.d/rc${runlevel}.d"; do
-      if [ -d "$dir" ] && ln -sf /etc/init.d/kresteld "$dir/S99kresteld"; then
-        RUNLEVEL_LINKS=$((RUNLEVEL_LINKS + 1))
-      fi
+  # Some RC400L firmware images do not ship update-rc.d. Use existing SysV
+  # runlevel directories without modifying vendor init scripts.
+  if [ "$BOOT_REGISTRATION" = "not configured" ]; then
+    RUNLEVEL_LINKS=0
+    for runlevel in 2 3 4 5; do
+      for dir in "/etc/rc${runlevel}.d" "/etc/rc.d/rc${runlevel}.d"; do
+        if [ -d "$dir" ] && ln -sf /etc/init.d/kresteld "$dir/S99kresteld"; then
+          RUNLEVEL_LINKS=$((RUNLEVEL_LINKS + 1))
+        fi
+      done
     done
-  done
-  for runlevel in 0 1 6; do
-    for dir in "/etc/rc${runlevel}.d" "/etc/rc.d/rc${runlevel}.d"; do
-      if [ -d "$dir" ]; then
-        ln -sf /etc/init.d/kresteld "$dir/K01kresteld" || true
-      fi
+    for runlevel in 0 1 6; do
+      for dir in "/etc/rc${runlevel}.d" "/etc/rc.d/rc${runlevel}.d"; do
+        if [ -d "$dir" ]; then
+          ln -sf /etc/init.d/kresteld "$dir/K01kresteld" || true
+        fi
+      done
     done
-  done
-  if [ "$RUNLEVEL_LINKS" -gt 0 ]; then
-    BOOT_REGISTRATION="registered with SysV runlevel links"
+    if [ "$RUNLEVEL_LINKS" -gt 0 ]; then
+      BOOT_REGISTRATION="registered with SysV runlevel links"
+    fi
   fi
-fi
 
-# Last-resort fallback for images that execute /etc/rc.local.
-if [ "$BOOT_REGISTRATION" = "not configured" ] && [ -f /etc/rc.local ]; then
-  if ! grep -Fq "/etc/init.d/kresteld start" /etc/rc.local; then
-    tmp_rc_local="/etc/rc.local.krestel.tmp"
-    awk '
-      /^exit 0/ && !added { print "/etc/init.d/kresteld start"; added=1 }
-      { print }
-      END { if (!added) print "/etc/init.d/kresteld start" }
-    ' /etc/rc.local > "$tmp_rc_local"
-    cat "$tmp_rc_local" > /etc/rc.local
-    rm -f "$tmp_rc_local"
-    chmod +x /etc/rc.local
+  # Last-resort fallback for images that execute /etc/rc.local.
+  if [ "$BOOT_REGISTRATION" = "not configured" ] && [ -f /etc/rc.local ]; then
+    if ! grep -Fq "/etc/init.d/kresteld start" /etc/rc.local; then
+      tmp_rc_local="/etc/rc.local.krestel.tmp"
+      awk '
+        /^exit 0/ && !added { print "/etc/init.d/kresteld start"; added=1 }
+        { print }
+        END { if (!added) print "/etc/init.d/kresteld start" }
+      ' /etc/rc.local > "$tmp_rc_local"
+      cat "$tmp_rc_local" > /etc/rc.local
+      rm -f "$tmp_rc_local"
+      chmod +x /etc/rc.local
+    fi
+    BOOT_REGISTRATION="registered in /etc/rc.local"
   fi
-  BOOT_REGISTRATION="registered in /etc/rc.local"
 fi
 
 if [ "$BOOT_REGISTRATION" = "not configured" ]; then
@@ -212,7 +213,6 @@ if [ "$BOOT_REGISTRATION" = "not configured" ]; then
 else
   echo "Boot autostart: $BOOT_REGISTRATION"
 fi
-
 if [ ! -e "$SERIAL_DEVICE" ]; then
   echo "WARNING: serial device is not present yet: $SERIAL_DEVICE"
   echo "The live daemon will wait and retry when the device appears."
