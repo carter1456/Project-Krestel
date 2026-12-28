@@ -63,9 +63,42 @@ V().feed(open('krestel-web-demo.html').read())
 print('krestel-web-demo.html: valid HTML')
           "
 
+  # ---------- Actual ESP32-S3 target compilation ----------
+  # Host tests do not prove that the Arduino/ESP32 hardware layer compiles.
+  # Build both the development and production-locked target environments.
+  esp32s3-target-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Compile ESP32-S3 development firmware
+        run: |
+          cd firmware/krestel-rf
+          pio run -e esp32s3-supermini
+      - name: Compile ESP32-S3 locked firmware
+        run: |
+          cd firmware/krestel-rf
+          pio run -e esp32s3-locked
+      - name: Audit linked locked firmware
+        run: |
+          bash scripts/audit-rx-only.sh firmware/krestel-rf/.pio/build/esp32s3-locked/firmware.elf
+
+  # ---------- Installer syntax sanity check ----------
+  installer-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Orbic installer shell syntax
+        run: bash -n scripts/orbic/install-krestel.sh
+
   # ---------- Combined CI ----------
   ci:
     runs-on: ubuntu-latest
-    needs: [firmware-tests, rx-audit, daemon-tests, web-demo]
+    needs: [firmware-tests, rx-audit, daemon-tests, web-demo, esp32s3-target-build, installer-syntax]
     steps:
       - run: echo "All Project Krestel CI checks passed"
