@@ -110,7 +110,12 @@ jobs:
           BIN=daemon/kresteld/target/armv7-unknown-linux-musleabihf/release/kresteld
           TMP_DIR="$(mktemp -d)"
           qemu-arm -cpu cortex-a7 "$BIN" --help
-          qemu-arm -cpu cortex-a7 "$BIN" replay --input daemon/kresteld/fixtures/replay-travel.ndjson --data-dir "$TMP_DIR/data"
+          REPLAY_OUTPUT="$(qemu-arm -cpu cortex-a7 "$BIN" replay --input daemon/kresteld/fixtures/replay-travel.ndjson --data-dir "$TMP_DIR/data")"
+          printf '%s\n' "$REPLAY_OUTPUT"
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'lines_read: 13'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'events_ok: 9'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'parse_errors: 4'
+          printf '%s\n' "$REPLAY_OUTPUT" | grep -q 'observations_stored: 9'
           test -s "$TMP_DIR/data/index/krestel.sqlite"
       - name: Upload ARMv7 musl candidate
         uses: actions/upload-artifact@v4
