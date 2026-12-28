@@ -33,14 +33,16 @@ fi
 installed="$(echo "$installed" | xargs 2>/dev/null || true)"
 echo "installed Rust targets: ${installed:-none}"
 
-for t in arm-linux-gnueabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc musl-gcc; do
+for t in arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc arm-linux-gnueabihf-gcc musl-gcc; do
   if command -v "$t" >/dev/null 2>&1; then echo "linker $t: present"; else echo "linker $t: missing"; fi
 done
 
 target=""
 linker=""
 if echo " $installed " | grep -q ' armv7-unknown-linux-musleabihf '; then
-  for t in arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc arm-linux-gnueabihf-gcc; do
+  # A musl Rust target must never be paired with a glibc cross-linker. That
+  # mismatch can produce misleading link failures or the wrong runtime ABI.
+  for t in arm-linux-musleabihf-gcc arm-linux-gnueabihf-musl-gcc armv7l-linux-musleabihf-gcc; do
     command -v "$t" >/dev/null 2>&1 && { linker="$t"; break; }
   done
   [ -n "$linker" ] && target="armv7-unknown-linux-musleabihf"
@@ -60,11 +62,16 @@ To prepare a Debian/Ubuntu build machine:
   sudo apt-get install gcc-arm-linux-gnueabihf
   # rustup (not the distro rustc) can add the target standard library:
   rustup target add armv7-unknown-linux-musleabihf
-  # or: rustup target add armv7-unknown-linux-gnueabihf
+  # Install a matching ARMv7 musl cross-toolchain (arm-linux-musleabihf-gcc).
+  # Do not use arm-linux-gnueabihf-gcc for the musl target.
+  # Alternative only if the probe proves a glibc userspace:
+  # rustup target add armv7-unknown-linux-gnueabihf
 
 Then re-run this script. The RC400L kernel is 3.18.x; a musl build avoids
-C library version mismatches. SQLite must be available on the device as
-libsqlite3.so.0, or linked statically as described in the header comment.
+C library version mismatches. SQLite must be available as a compatible ARMv7 library at link time. For a
+musl/static build, provide an ARMv7 musl-compatible libsqlite3.a; for a
+glibc build, use a matching ARMv7 libsqlite3.so or .a. The current daemon
+uses #[link(name = "sqlite3")]; KRESTELD_SQLITE_LIB is not a supported setting.
 EOF
   exit 3
 fi
