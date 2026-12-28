@@ -23,10 +23,12 @@ Or over SSH:
 
     ssh root@192.168.1.1 'sh -s -- --json' < scripts/orbic/probe-rc400l.sh
 
-Save the report. It tells you the architecture, whether /dev/diag exists and is
-readable, whether the USB port can act as a host, which ttyACM/ttyUSB devices
-appear when the ESP32-S3 is plugged in, and whether monitor-mode Wi-Fi drivers
-are present.
+Save the report. It tells you the architecture, whether /dev/diag exists
+and is readable, whether another process already holds the exclusive DIAG
+device, the USB role state exposed by sysfs, which ttyACM/ttyUSB devices appear
+when the ESP32-S3 is plugged in, whether monitor-mode Wi-Fi is advertised, which
+SQLite shared library is present, and which common ARM dynamic linkers exist.
+The probe is read-only; it does not open /dev/diag or change USB roles.
 
 ## 2. Build kresteld for ARMv7
 
