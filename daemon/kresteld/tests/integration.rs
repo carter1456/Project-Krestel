@@ -553,9 +553,14 @@ fn http_server_bounds_concurrent_connections() {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
-        let mut hello = [0u8; 256];
-        let n = s.read(&mut hello).unwrap();
-        assert!(String::from_utf8_lossy(&hello[..n]).contains("event: hello"));
+        let mut hello = Vec::new();
+        let mut chunk = [0u8; 256];
+        while !String::from_utf8_lossy(&hello).contains("event: hello") {
+            let n = s.read(&mut chunk).unwrap();
+            if n == 0 { break; }
+            hello.extend_from_slice(&chunk[..n]);
+        }
+        assert!(String::from_utf8_lossy(&hello).contains("event: hello"));
         streams.push(s);
     }
     for _ in 0..8 {
