@@ -5,13 +5,30 @@
 #   adb push scripts/orbic/probe-rc400l.sh /tmp/ && adb shell sh /tmp/probe-rc400l.sh
 #   ssh root@<orbic> 'sh -s' < scripts/orbic/probe-rc400l.sh
 #
-# Optional: sh probe-rc400l.sh --json   adds a one-line JSON summary at the end.
+# Optional: --json adds a one-line JSON summary; --binary PATH inspects a candidate ELF.
 #
 # This script only READS. It does not install, mount, chmod, load modules, change
 # USB roles, or write anywhere except stdout. Missing tools are reported, not errors.
 
 json=0
-[ "${1:-}" = "--json" ] && json=1
+binary=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --json)
+      json=1
+      shift
+      ;;
+    --binary)
+      [ "$#" -ge 2 ] || { echo "ERROR: --binary needs a path" >&2; exit 2; }
+      binary="$2"
+      shift 2
+      ;;
+    *)
+      echo "Usage: sh probe-rc400l.sh [--json] [--binary PATH]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -23,8 +40,16 @@ echo "== system =="
 echo "uname: $(uname -a 2>/dev/null)"
 arch="$(uname -m 2>/dev/null)"
 echo "arch: $arch"
+word_bits="unknown"
+if have getconf; then
+  word_bits="$(getconf LONG_BIT 2>/dev/null || echo unknown)"
+  echo "userspace word size: $word_bits"
+fi
+cpu_features=""
 if [ -r /proc/cpuinfo ]; then
   grep -E '^(model name|Processor|Hardware|CPU architecture|CPU part)' /proc/cpuinfo 2>/dev/null | sort | uniq -c | sed 's/^/cpuinfo: /'
+  cpu_features="$(grep -m 1 '^Features' /proc/cpuinfo 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//')"
+  [ -n "$cpu_features" ] && echo "cpu features: $cpu_features"
 fi
 if have getprop; then
   echo "ro.product.model: $(getprop ro.product.model 2>/dev/null)"
@@ -167,10 +192,32 @@ for f in /lib/ld-musl-armhf.so.1 /lib/ld-musl-arm.so.1 /lib/ld-linux-armhf.so.3 
 done
 echo "  id: $(id 2>/dev/null)"
 
+if [ -n "$binary" ]; then
+  echo
+  echo "== candidate daemon ELF =="
+  if [ -f "$binary" ]; then
+    echo "  path: $binary"
+    if have file; then file "$binary" | sed 's/^/  /'; fi
+    if have readelf; then
+      readelf -h "$binary" 2>/dev/null | grep -E 'Class:|Data:|Machine:|Flags:' | sed 's/^/  /'
+      readelf -A "$binary" 2>/dev/null | grep -E 'Tag_CPU_arch:|Tag_ABI_VFP_args:|Tag_ABI_HardFP_use:' | sed 's/^/  /'
+      if readelf -l "$binary" 2>/dev/null | grep -q 'INTERP'; then
+        echo "  dynamic interpreter: present"
+      else
+        echo "  dynamic interpreter: absent (static ELF)"
+      fi
+    else
+      echo "  readelf: unavailable; ELF attributes not inspected"
+    fi
+  else
+    echo "  candidate binary not found"
+  fi
+fi
+
 if [ "$json" = "1" ]; then
   echo
-  printf '{"arch":"%s","kernel":"%s","dev_diag":%s,"diag_readable":%s,"diag_holder_state":"%s","dev_fb0":%s,"serial_devices":"%s","sqlite_library":"%s","init":"%s"}\n' \
-    "$arch" "$(uname -r 2>/dev/null)" \
+  printf '{"arch":"%s","word_bits":"%s","cpu_features":"%s","kernel":"%s","dev_diag":%s,"diag_readable":%s,"diag_holder_state":"%s","dev_fb0":%s,"serial_devices":"%s","sqlite_library":"%s","init":"%s"}\n' \
+    "$arch" "$word_bits" "$cpu_features" "$(uname -r 2>/dev/null)" \
     "$( [ "$diag" = 1 ] && echo true || echo false )" \
     "$( [ -r /dev/diag ] && echo true || echo false )" \
     "$diag_holder_state" \

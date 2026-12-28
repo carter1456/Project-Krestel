@@ -41,11 +41,11 @@ docker run --rm \
       -DSQLITE_DEFAULT_MEMSTATUS=0 \
       -c "$SQLITE_SRC" -o /home/rust/src/.armv7-sqlite/sqlite3.o
     "$TARGET_AR" rcs /home/rust/src/.armv7-sqlite/libsqlite3.a /home/rust/src/.armv7-sqlite/sqlite3.o
-    cd /home/rust/src/daemon/kresteld
+    cd /home/rust/src
     KRESTELD_SQLITE_LINK_KIND=static \
       KRESTELD_SQLITE_LIB=sqlite3 \
       KRESTELD_SQLITE_LIB_DIR=/home/rust/src/.armv7-sqlite \
-      cargo build --release --target armv7-unknown-linux-musleabihf
+      bash scripts/orbic/build-armv7.sh
     BIN=/home/rust/src/daemon/kresteld/target/armv7-unknown-linux-musleabihf/release/kresteld
     test -x "$BIN"
     file "$BIN"
