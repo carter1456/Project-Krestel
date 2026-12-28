@@ -167,7 +167,7 @@ echo "  id: $(id 2>/dev/null)"
 
 if [ "$json" = "1" ]; then
   echo
-  printf '{"arch":"%s","kernel":"%s","dev_diag":%s,"diag_readable":%s,"diag_holder_state":"%s","diag_holders":"%s","dev_fb0":%s,"serial_devices":"%s","sqlite_library":"%s","init":"%s"}\n' \
+  printf '{"arch":"%s","kernel":"%s","dev_diag":%s,"diag_readable":%s,"diag_holder_state":"%s","dev_fb0":%s,"serial_devices":"%s","sqlite_library":"%s","init":"%s"}\n' \
     "$arch" "$(uname -r 2>/dev/null)" \
     "$( [ "$diag" = 1 ] && echo true || echo false )" \
     "$( [ -r /dev/diag ] && echo true || echo false )" \
