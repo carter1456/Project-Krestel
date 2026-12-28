@@ -475,6 +475,30 @@ fn http_read_only_csp_and_export_headers() {
 }
 
 #[test]
+fn incomplete_receive_only_manifest_is_persisted_as_degraded() {
+    let dir = tmpdir("incomplete-lock");
+    let mut pipeline = Pipeline::open(&dir, PipelineConfig::default()).unwrap();
+    pipeline.begin_live().unwrap();
+    pipeline.ingest_live_line(
+        r#"{"schema_version":"1.0","sensor_id":"esp32-s3","session_id":"lock-test","monotonic_ms":1000,"wall_time":null,"event_kind":"heartbeat","radio_context":{"radio":"system"},"measurements":{"rx_lock":true},"classification":{"event_type":"rx_lock_manifest","urgency":"orange","observed_vs_inferred":"observed","reasons":["partial manifest"]},"confidence":"low"}"#,
+    ).unwrap();
+    pipeline.finish_live().unwrap();
+    drop(pipeline);
+
+    let store = Store::open(&dir).unwrap();
+    let row = store.db.query(
+        "SELECT lock_state FROM sensors WHERE sensor_id='esp32-s3'",
+        &[],
+    ).unwrap();
+    assert_eq!(row[0][0].as_str(), Some("incomplete"));
+
+    let dashboard = dashboard_session(&store.db, &dir);
+    let sensors = dashboard.get("sensors").and_then(|v| v.as_array()).unwrap();
+    let sensor = sensors.iter().find(|v| v.get("sensor_id").and_then(|x| x.as_str()) == Some("esp32-s3")).unwrap();
+    assert_eq!(sensor.get("state").and_then(|v| v.as_str()), Some("degraded"));
+}
+
+#[test]
 fn dashboard_history_is_bounded_and_older_observations_are_pageable() {
     let dir = tmpdir("dashboard-window");
     let store = Store::open(&dir).unwrap();
