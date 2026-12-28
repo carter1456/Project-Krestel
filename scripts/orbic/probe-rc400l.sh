@@ -47,6 +47,33 @@ else
   echo "  /dev/diag not present"
 fi
 
+# The Qualcomm DIAG character device is exclusive on the RC400L. Report any
+# process already holding it before Krestel attempts to open it.
+diag_holders=""
+diag_holder_state="unknown"
+if have readlink && [ -d /proc ]; then
+  diag_holder_state="none"
+  for fd in /proc/[0-9]*/fd/*; do
+    [ -e "$fd" ] || continue
+    target="$(readlink "$fd" 2>/dev/null)"
+    case "$target" in
+      /dev/diag|"/dev/diag (deleted)")
+        pid="${fd#/proc/}"
+        pid="${pid%%/*}"
+        comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+        [ -n "$comm" ] || comm="unknown"
+        diag_holders="${diag_holders}${diag_holders:+, }${pid}:${comm}"
+        diag_holder_state="held"
+        ;;
+    esac
+  done
+fi
+case "$diag_holder_state" in
+  held) echo "  DIAG open handles: $diag_holders" ;;
+  none) echo "  DIAG open handles: none detected" ;;
+  *) echo "  DIAG open handles: unable to inspect /proc file descriptors" ;;
+esac
+
 echo
 echo "== framebuffer =="
 fb=0
@@ -64,7 +91,7 @@ if [ -d /sys/bus/usb/devices ]; then
 else
   echo "  /sys/bus/usb/devices not present"
 fi
-for f in /sys/class/android_usb/android0/state /sys/class/udc/*/state /sys/devices/platform/msm_hsusb/host_mode /sys/kernel/debug/msm_otg/mode; do
+for f in /sys/class/android_usb/android0/state /sys/class/udc/*/state /sys/devices/platform/msm_hsusb/host_mode /sys/kernel/debug/msm_otg/mode /sys/class/usb_role/*/role; do
   [ -r "$f" ] && echo "  $f: $(cat "$f" 2>/dev/null)"
 done
 if have lsusb; then echo "  lsusb:"; lsusb 2>/dev/null | sed 's/^/    /'; else echo "  lsusb: not installed"; fi
