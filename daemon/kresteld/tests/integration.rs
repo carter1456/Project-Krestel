@@ -552,7 +552,7 @@ fn http_server_bounds_concurrent_connections() {
     for _ in 0..8 {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
         let mut hello = [0u8; 256];
         let n = s.read(&mut hello).unwrap();
         assert!(String::from_utf8_lossy(&hello[..n]).contains("event: hello"));
@@ -561,11 +561,11 @@ fn http_server_bounds_concurrent_connections() {
     for _ in 0..8 {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").unwrap();
+        s.write_all(b"GET /api/v1/events/stream?max_secs=60 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
         streams.push(s);
     }
 
-    let overloaded = http_exchange(&addr.to_string(), "GET /api/v1/health HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n");
+    let overloaded = http_exchange(&addr.to_string(), "GET /api/v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n");
     let _ = child.kill();
     let _ = child.wait();
     assert!(overloaded.starts_with("HTTP/1.1 503"), "{}", overloaded);
