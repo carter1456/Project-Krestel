@@ -562,6 +562,24 @@ pub fn serve_with(data_dir: &Path, bind: &str, opts: ServeOptions) -> std::io::R
                         std::sync::mpsc::TrySendError::Full(s)
                         | std::sync::mpsc::TrySendError::Disconnected(s) => s,
                     };
+                    // Drain the bounded request header before closing. Closing a
+                    // TCP socket with unread request bytes can turn a valid 503
+                    // into a reset at the client, hiding the overload response.
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+                    let mut header = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while header.len() < 16 * 1024 {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                header.extend_from_slice(&chunk[..n]);
+                                if header.windows(4).any(|w| w == b"\\r\\n\\r\\n") {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
                     let busy = Response::error(503, "Service Unavailable", "server busy; retry shortly");
                     let _ = stream.write_all(&busy.to_bytes());
